@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import GmailConnectionControls from './GmailConnectionControls.jsx'
 import { gmailRequest } from './gmailApi.js'
 
 export default function SendWithGmail({ accessToken, subject, body, onDraftLock }) {
   const [connection, setConnection] = useState(null)
-  const [refresh, setRefresh] = useState(0)
   const [recipient, setRecipient] = useState('')
   const [action, setAction] = useState('')
   const [notice, setNotice] = useState(null)
@@ -11,70 +11,9 @@ export default function SendWithGmail({ accessToken, subject, body, onDraftLock 
   const [sent, setSent] = useState(false)
   const [retryOriginal, setRetryOriginal] = useState(false)
 
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const response = await gmailRequest(accessToken, 'connection', { signal: controller.signal })
-        if (!response.ok) throw new Error('Gmail status unavailable')
-        const result = await response.json()
-        if (!controller.signal.aborted) setConnection(result)
-      } catch {
-        if (!controller.signal.aborted) {
-          setConnection({ failed: true })
-          setNotice({ error: true, text: 'Could not check your Gmail connection.' })
-        }
-      }
-    }
-    load()
-    return () => controller.abort()
-  }, [accessToken, refresh])
-
-  function checkConnection() {
-    setNotice(null)
-    setRefresh((previous) => previous + 1)
-  }
-
-  async function connect() {
-    const tab = window.open('about:blank', '_blank')
-    if (!tab) {
-      setNotice({ error: true, text: 'Allow the sign-in tab to open and try again.' })
-      return
-    }
-    tab.opener = null
-    setAction('connect')
-    setNotice(null)
-    try {
-      const response = await gmailRequest(accessToken, 'connect', { method: 'POST' })
-      if (!response.ok) throw new Error('Could not start Gmail sign-in')
-      const { url } = await response.json()
-      tab.location.replace(url)
-      setNotice({ text: 'After signing in with Google, return here and check the connection.' })
-    } catch {
-      tab.close()
-      setNotice({ error: true, text: 'Could not start Gmail sign-in. Try again.' })
-    } finally {
-      setAction('')
-    }
-  }
-
-  async function disconnect() {
-    setAction('disconnect')
-    try {
-      const response = await gmailRequest(accessToken, 'disconnect', { method: 'POST' })
-      if (!response.ok) throw new Error('Could not disconnect Gmail')
-      setConnection({ configured: true, email: null })
-      setNotice({ text: 'Gmail disconnected.' })
-    } catch {
-      setNotice({ error: true, text: 'Could not confirm Gmail disconnection. Check the connection.' })
-    } finally {
-      setAction('')
-    }
-  }
-
   async function send(event) {
     event.preventDefault()
-    if (action || sent || !connection?.email) return
+    if (action || sent || !connection?.can_send || !connection.email) return
     const attempt = sendAttempt ?? {
       request_id: crypto.randomUUID(),
       sender: connection.email,
@@ -128,28 +67,13 @@ export default function SendWithGmail({ accessToken, subject, body, onDraftLock 
 
   return (
     <div className="mt-3 space-y-3 text-sm">
-      {!connection && <p role="status">Checking Gmail…</p>}
-      {connection?.configured === false && <p>Gmail sending is unavailable.</p>}
-      {connection?.configured && (
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {connection.email ? (
-            <button type="button" onClick={disconnect} disabled={!!action} className="underline underline-offset-4 disabled:opacity-60">
-              Disconnect Gmail
-            </button>
-          ) : (
-            <button type="button" onClick={connect} disabled={!!action} className="underline underline-offset-4 disabled:opacity-60">
-              Connect Gmail
-            </button>
-          )}
-          <button type="button" onClick={checkConnection} disabled={!!action} className="underline underline-offset-4 disabled:opacity-60">
-            Check connection
-          </button>
-        </div>
-      )}
-      {connection?.failed && (
-        <button type="button" onClick={checkConnection} className="underline underline-offset-4">Check connection</button>
-      )}
-      {connection?.configured && connection.email && (
+      <GmailConnectionControls
+        accessToken={accessToken}
+        purpose="send"
+        onConnectionChange={setConnection}
+        disabled={!!action}
+      />
+      {connection?.configured && connection.can_send && connection.email && (
         <form onSubmit={send} className="grid min-w-0 gap-3" aria-busy={action === 'send'}>
           <p className="wrap-anywhere text-stone-700">From {connection.email}</p>
           <label className="grid min-w-0 gap-2 font-medium">

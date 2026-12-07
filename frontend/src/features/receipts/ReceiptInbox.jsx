@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import GmailConnectionControls from '../gmail/GmailConnectionControls.jsx'
 import ForwardingAddress from './ForwardingAddress.jsx'
 import ReceiptReview from './ReceiptReview.jsx'
 import { listReceipts, setReceiptArchived } from './receiptsApi.js'
@@ -203,9 +204,20 @@ function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported,
 }
 
 export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onArchiveChanged }) {
+  const [gmailOpened, setGmailOpened] = useState(false)
   return (
     <>
       <ForwardingAddress accessToken={accessToken} />
+      <details className="mt-4 border border-stone-300 p-4" onToggle={(event) => {
+        if (event.currentTarget.open) setGmailOpened(true)
+      }}>
+        <summary className="w-fit cursor-pointer text-sm font-medium">Gmail receipt access</summary>
+        {gmailOpened && (
+          <div className="mt-3">
+            <GmailConnectionControls accessToken={accessToken} purpose="receipts" />
+          </div>
+        )}
+      </details>
       <nav aria-label="Receipt view" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 pb-3 text-sm">
         <a
           href="#/receipts"

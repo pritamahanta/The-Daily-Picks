@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_engine
 from app.gmail.models import GmailConnection, GmailSendAttempt
-from app.gmail.oauth import GOOGLE_TIMEOUT, TOKEN_URL, GmailConfig, gmail_config
+from app.gmail.oauth import GOOGLE_TIMEOUT, SEND_SCOPE, TOKEN_URL, GmailConfig, gmail_config
 from app.gmail.routes import AuthenticatedUser
 
 
@@ -108,7 +108,7 @@ def send_email(
         config = gmail_config()
         if config is None:
             raise HTTPException(status_code=503, detail="Gmail is not configured.")
-        if connection is None or connection.email != payload.sender or not connection.encrypted_refresh_token:
+        if connection is None or connection.email != payload.sender or not connection.has_scope(SEND_SCOPE):
             raise HTTPException(status_code=409, detail="Check which Gmail account is connected before sending.")
         encrypted_token = connection.encrypted_refresh_token
         session.execute(insert(GmailSendAttempt).values(

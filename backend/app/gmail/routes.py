@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import logging
 from secrets import token_urlsafe
-from typing import Annotated
+from typing import Annotated, Literal
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -18,7 +18,9 @@ from app.database import get_engine
 from app.gmail.models import GmailConnection
 from app.gmail.oauth import (
     GOOGLE_TIMEOUT,
+    READ_SCOPE,
     REVOKE_URL,
+    SEND_SCOPE,
     GmailOAuthError,
     authorization_url,
     exchange_code,
@@ -34,6 +36,8 @@ AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
 class GmailStatus(BaseModel):
     configured: bool
     email: str | None
+    can_import: bool
+    can_send: bool
 
 
 class GmailAuthorization(BaseModel):
@@ -44,19 +48,30 @@ class GmailAuthorization(BaseModel):
 def connection_status(current_user: AuthenticatedUser, response: Response) -> GmailStatus:
     with Session(get_engine()) as session:
         record = session.get(GmailConnection, current_user.id)
-        email = record.email if record and record.encrypted_refresh_token else None
+        result = GmailStatus(
+            configured=gmail_config() is not None,
+            email=record.email if record and record.encrypted_refresh_token else None,
+            can_import=bool(record and record.has_scope(READ_SCOPE)),
+            can_send=bool(record and record.has_scope(SEND_SCOPE)),
+        )
     response.headers["Cache-Control"] = "no-store"
-    return GmailStatus(configured=gmail_config() is not None, email=email)
+    return result
 
 
 @router.post("/connect")
-def start_connection(current_user: AuthenticatedUser, response: Response) -> GmailAuthorization:
+def start_connection(
+    current_user: AuthenticatedUser,
+    response: Response,
+    purpose: Literal["send", "receipts"] = "send",
+) -> GmailAuthorization:
     config = gmail_config()
     if config is None:
         raise HTTPException(status_code=503, detail="Gmail is not configured.")
     state = token_urlsafe(32)
     verifier = token_urlsafe(48)
+    scope = READ_SCOPE if purpose == "receipts" else SEND_SCOPE
     pending = {
+        "pending_scope": scope,
         "state_hash": sha256(state.encode()).hexdigest(),
         "code_verifier": verifier,
         "state_expires_at": datetime.now(UTC) + timedelta(minutes=10),
@@ -67,8 +82,11 @@ def start_connection(current_user: AuthenticatedUser, response: Response) -> Gma
     )
     with Session(get_engine()) as session, session.begin():
         session.execute(statement)
+        linked_email = session.scalar(
+            select(GmailConnection.email).where(GmailConnection.user_id == current_user.id)
+        )
     response.headers["Cache-Control"] = "no-store"
-    return GmailAuthorization(url=authorization_url(config, state, verifier))
+    return GmailAuthorization(url=authorization_url(config, state, verifier, scope, linked_email))
 
 
 @router.get("/callback", response_class=PlainTextResponse)
@@ -88,6 +106,9 @@ def complete_connection(
         if record is None or record.state_expires_at is None or record.state_expires_at < datetime.now(UTC):
             raise HTTPException(status_code=400, detail="This Gmail connection link has expired. Start again in the app.")
         verifier = record.code_verifier
+        scope = record.pending_scope or SEND_SCOPE
+        required_scopes = set((record.granted_scopes or "").split()) | {scope}
+        record.pending_scope = None
         record.state_hash = None
         record.code_verifier = None
         record.state_expires_at = None
@@ -96,7 +117,12 @@ def complete_connection(
             status_code = 400
         else:
             try:
-                record.email, record.encrypted_refresh_token = exchange_code(config, code, verifier)
+                email, token, scopes = exchange_code(config, code, verifier, required_scopes)
+                if record.email and record.email.casefold() != email.casefold():
+                    raise GmailOAuthError
+                record.email = email
+                record.encrypted_refresh_token = token
+                record.granted_scopes = scopes
             except GmailOAuthError:
                 logger.warning("Gmail authorization exchange failed")
                 message = "Could not connect Gmail. Close this tab and start again in the app."

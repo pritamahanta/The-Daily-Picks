@@ -10,6 +10,7 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 
 
 SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -43,23 +44,30 @@ def gmail_config() -> GmailConfig | None:
     return GmailConfig(client_id, client_secret, redirect_uri, cipher)
 
 
-def authorization_url(config: GmailConfig, state: str, verifier: str) -> str:
+def authorization_url(
+    config: GmailConfig, state: str, verifier: str, scope: str, linked_email: str | None
+) -> str:
     challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    query = urlencode({
+    params = {
         "client_id": config.client_id,
         "redirect_uri": config.redirect_uri,
         "response_type": "code",
-        "scope": f"openid email {SEND_SCOPE}",
+        "scope": f"openid email {scope}",
+        "include_granted_scopes": "true",
         "access_type": "offline",
-        "prompt": "consent select_account",
+        "prompt": "consent" if linked_email else "consent select_account",
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
-    })
-    return f"https://accounts.google.com/o/oauth2/v2/auth?{query}"
+    }
+    if linked_email:
+        params["login_hint"] = linked_email
+    return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
 
 
-def exchange_code(config: GmailConfig, code: str, verifier: str) -> tuple[str, str]:
+def exchange_code(
+    config: GmailConfig, code: str, verifier: str, required_scopes: set[str]
+) -> tuple[str, str, str]:
     try:
         token_response = httpx.post(TOKEN_URL, data={
             "client_id": config.client_id,
@@ -71,7 +79,8 @@ def exchange_code(config: GmailConfig, code: str, verifier: str) -> tuple[str, s
         }, timeout=GOOGLE_TIMEOUT)
         token_response.raise_for_status()
         tokens = token_response.json()
-        if SEND_SCOPE not in tokens["scope"].split() or not tokens["refresh_token"]:
+        scopes = set(tokens["scope"].split())
+        if not required_scopes.issubset(scopes) or not tokens["refresh_token"]:
             raise GmailOAuthError
         profile_response = httpx.get(
             USERINFO_URL,
@@ -83,6 +92,7 @@ def exchange_code(config: GmailConfig, code: str, verifier: str) -> tuple[str, s
         if profile.get("email_verified") is not True:
             raise GmailOAuthError
         email = email_adapter.validate_python(profile["email"])
-        return email, config.cipher.encrypt(tokens["refresh_token"].encode()).decode()
+        token = config.cipher.encrypt(tokens["refresh_token"].encode()).decode()
+        return email, token, " ".join(sorted(scopes & {READ_SCOPE, SEND_SCOPE}))
     except (httpx.HTTPError, KeyError, TypeError, ValueError, ValidationError) as error:
         raise GmailOAuthError from error
