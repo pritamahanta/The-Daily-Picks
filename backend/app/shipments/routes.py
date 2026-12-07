@@ -2,6 +2,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,7 +11,7 @@ from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.purchases.models import Purchase
 from app.shipments.models import Shipment
-from app.shipments.schemas import CreateShipmentRequest, ShipmentResponse
+from app.shipments.schemas import CreateShipmentRequest, ShipmentResponse, UpdateShipmentRequest
 
 
 router = APIRouter(prefix="/api/purchases/{purchase_id}/shipments", tags=["shipments"])
@@ -59,11 +61,51 @@ def create_shipment(
 ) -> ShipmentResponse:
     with Session(get_engine()) as session, session.begin():
         require_owned_purchase(session, purchase_id, current_user.id, lock=True)
-        shipment = Shipment(
-            purchase_id=purchase_id,
-            **payload.model_dump(exclude={"tracking_url"}),
-            tracking_url=str(payload.tracking_url) if payload.tracking_url else None,
-        )
+        shipment = Shipment(purchase_id=purchase_id, **payload.model_dump())
         session.add(shipment)
+        session.flush()
+        return ShipmentResponse.model_validate(shipment)
+
+
+@router.patch("/{shipment_id}")
+def update_shipment(
+    purchase_id: UUID,
+    shipment_id: UUID,
+    payload: UpdateShipmentRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> ShipmentResponse:
+    statement = (
+        select(Shipment)
+        .join(Purchase, Shipment.purchase_id == Purchase.id)
+        .where(
+            Shipment.id == shipment_id,
+            Purchase.id == purchase_id,
+            Purchase.user_id == current_user.id,
+        )
+        .with_for_update(of=Shipment)
+    )
+
+    with Session(get_engine()) as session, session.begin():
+        shipment = session.scalar(statement)
+        if shipment is None:
+            raise HTTPException(status_code=404, detail="Shipment not found")
+
+        changes = payload.model_dump(exclude_unset=True)
+        current = {
+            field: getattr(shipment, field)
+            for field in CreateShipmentRequest.model_fields
+        }
+        try:
+            updated = CreateShipmentRequest.model_validate(current | changes)
+        except ValidationError as error:
+            details = [
+                {**issue, "loc": ("body", *issue["loc"])}
+                for issue in error.errors(include_input=False)
+            ]
+            raise RequestValidationError(details) from error
+
+        for field, value in updated.model_dump(include=set(changes)).items():
+            setattr(shipment, field, value)
+
         session.flush()
         return ShipmentResponse.model_validate(shipment)
