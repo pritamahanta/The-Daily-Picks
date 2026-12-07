@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import MonthlySpending from './MonthlySpending.jsx'
+import { formatTotal } from './formatTotal.js'
 import PurchaseForm from './PurchaseForm.jsx'
 import { listPurchases } from './purchasesApi.js'
 
@@ -10,16 +12,6 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-
-function formatTotal(amount, currency) {
-  const formatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency })
-  const digits = formatter.resolvedOptions().maximumFractionDigits
-  if (digits === 0) return formatter.format(amount)
-
-  const minorUnits = String(amount).padStart(digits + 1, '0')
-  const decimal = `${minorUnits.slice(0, -digits)}.${minorUnits.slice(-digits)}`
-  return formatter.format(decimal)
-}
 
 function PurchaseRow({ purchase }) {
   const purchasedOn = new Date(`${purchase.purchased_on}T00:00:00Z`)
@@ -133,6 +125,7 @@ export default function PurchasesPanel({ accessToken }) {
           onSaved={purchaseSaved}
         />
       )}
+      <MonthlySpending accessToken={accessToken} refreshKey={loadAttempt} />
       {savedMessage && <p role="status" className="mt-4 text-sm text-stone-700">{savedMessage}</p>}
       {error && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">

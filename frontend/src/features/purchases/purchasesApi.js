@@ -18,3 +18,11 @@ export function createPurchase(accessToken, purchase) {
     body: JSON.stringify(purchase),
   })
 }
+
+export function getMonthlySpending(accessToken, month, signal) {
+  const query = new URLSearchParams({ month })
+  return fetch(`${apiOrigin}/api/purchases/spending?${query}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  })
+}
