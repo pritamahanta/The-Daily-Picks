@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import get_engine
@@ -25,6 +25,11 @@ class ShipmentArgs(BaseModel):
     purchase_id: UUID
 
 
+class DeliveryEmailDraft(BaseModel):
+    subject: str
+    body: str
+
+
 TOOLS = [
     {
         "type": "function",
@@ -42,6 +47,16 @@ TOOLS = [
         "description": (
             "Read saved shipment updates, expected delivery dates, and overdue flags "
             "for a purchase ID from search_purchases."
+        ),
+        "parameters": ShipmentArgs.model_json_schema(),
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "draft_delivery_email",
+        "description": (
+            "Create a reviewable delivery update email for an overdue shipment, "
+            "using the purchase ID from search_purchases."
         ),
         "parameters": ShipmentArgs.model_json_schema(),
         "strict": True,
@@ -123,7 +138,45 @@ def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
     }
 
 
-def call_tool(user_id: UUID, name: str, arguments: str) -> dict:
+def draft_delivery_email(user_id: UUID, purchase_id: UUID) -> dict | DeliveryEmailDraft:
+    today = datetime.now(DELIVERY_TIMEZONE).date()
+    statement = (
+        select(
+            Purchase.store_name,
+            Purchase.order_number,
+            func.min(Shipment.expected_delivery_on).label("expected_on"),
+        )
+        .join(Shipment, Shipment.purchase_id == Purchase.id)
+        .where(
+            Purchase.id == purchase_id,
+            Purchase.user_id == user_id,
+            Purchase.order_number.is_not(None),
+            Shipment.status.in_(("pending", "shipped")),
+            Shipment.expected_delivery_on < today,
+        )
+        .group_by(Purchase.id)
+    )
+    with Session(get_engine()) as session:
+        record = session.execute(statement).one_or_none()
+
+    if record is None:
+        return {"error": "No overdue shipment with a saved order number was found for this purchase."}
+
+    store_name = " ".join(record.store_name.split())
+    order_number = " ".join(record.order_number.split())
+    return DeliveryEmailDraft(
+        subject=f"Delivery update for order {order_number}",
+        body=(
+            f"Hello {store_name} support,\n\n"
+            f"Could you please share an update on order {order_number}? "
+            f"A shipment was expected on {record.expected_on.isoformat()}, and that date has passed. "
+            "Could you confirm its current status and provide an updated delivery date?\n\n"
+            "Thank you."
+        ),
+    )
+
+
+def call_tool(user_id: UUID, name: str, arguments: str) -> dict | DeliveryEmailDraft:
     try:
         if name == "search_purchases":
             filters = SearchArgs.model_validate_json(arguments)
@@ -131,6 +184,9 @@ def call_tool(user_id: UUID, name: str, arguments: str) -> dict:
         if name == "get_shipments":
             selection = ShipmentArgs.model_validate_json(arguments)
             return get_shipments(user_id, selection.purchase_id)
+        if name == "draft_delivery_email":
+            selection = ShipmentArgs.model_validate_json(arguments)
+            return draft_delivery_email(user_id, selection.purchase_id)
     except ValidationError:
         return {"error": "Invalid arguments for this tool."}
     except HTTPException as error:

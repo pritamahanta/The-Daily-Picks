@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from openai import APIError, APIStatusError, APITimeoutError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.assistant.agent import AssistantRunError, answer_order_question
+from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
 from app.current_user import CurrentUser, get_current_user
 
@@ -61,11 +61,7 @@ class OrderQuestion(BaseModel):
     previous_turns: list[OrderExchange] = Field(default_factory=list, max_length=4)
 
 
-class OrderAnswer(BaseModel):
-    answer: str
-
-
-@router.post("/ask")
+@router.post("/ask", response_model_exclude_none=True)
 def ask_assistant(
     payload: OrderQuestion,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
@@ -133,4 +129,4 @@ def ask_assistant(
         ) from None
 
     response.headers["Cache-Control"] = "no-store"
-    return OrderAnswer(answer=answer)
+    return answer

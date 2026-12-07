@@ -3,8 +3,14 @@ from uuid import UUID
 
 from openai import OpenAI
 
-from app.assistant.agent import INSTRUCTIONS, MAX_TOOL_CALLS, AssistantRunError, question_input
-from app.assistant.tools import TOOLS, call_tool
+from app.assistant.agent import (
+    INSTRUCTIONS,
+    MAX_TOOL_CALLS,
+    AssistantRunError,
+    OrderAnswer,
+    question_input,
+)
+from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
 
 
 CHAT_TOOLS = [
@@ -28,7 +34,7 @@ def answer_chat_question(
     *,
     provider: str,
     previous_turns: list[dict[str, str]] | None = None,
-) -> str:
+) -> OrderAnswer:
     messages = [
         {"role": "system", "content": INSTRUCTIONS},
         {"role": "user", "content": question_input(question, previous_turns)},
@@ -63,7 +69,7 @@ def answer_chat_question(
         if not calls:
             answer = (message.content or "").strip()
             if choice.finish_reason == "stop" and answer:
-                return answer
+                return OrderAnswer(answer=answer)
             raise AssistantRunError("empty_answer")
         if len(calls) > remaining_calls:
             raise AssistantRunError("tool_budget_exhausted")
@@ -75,6 +81,8 @@ def answer_chat_question(
         messages.append(message.model_dump(exclude_none=True))
         for call in calls:
             output = call_tool(user_id, call.function.name, call.function.arguments)
+            if isinstance(output, DeliveryEmailDraft):
+                return OrderAnswer.with_delivery_draft(output)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)})
         remaining_calls -= len(calls)
 

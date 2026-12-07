@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SupportEmailDraft from './SupportEmailDraft.jsx'
 import { askOrderQuestion } from './assistantApi.js'
 
 const errorMessages = {
@@ -56,7 +57,11 @@ export default function AskPanel({ accessToken }) {
       const result = await response.json()
       if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('Missing answer')
       if (!controller.signal.aborted) {
-        setTurns((previous) => [...previous, { question: text, answer: result.answer.trim() }])
+        setTurns((previous) => [...previous, {
+          question: text,
+          answer: result.answer.trim(),
+          draft: result.draft,
+        }])
         setQuestion('')
       }
     } catch {
@@ -72,12 +77,13 @@ export default function AskPanel({ accessToken }) {
       <div role="log" aria-label="Conversation">
         {turns.length > 0 && (
           <ol className="mb-6 grid gap-4">
-            {turns.map(({ question, answer }, index) => (
+            {turns.map(({ question, answer, draft }, index) => (
               <li key={index} className="min-w-0 space-y-2">
                 <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{question}</p>
                 <p className="whitespace-pre-wrap wrap-anywhere border border-stone-300 bg-[#f1eee7] p-4 text-sm leading-relaxed sm:p-5">
                   {answer}
                 </p>
+                {draft && <SupportEmailDraft draft={draft} />}
               </li>
             ))}
           </ol>
