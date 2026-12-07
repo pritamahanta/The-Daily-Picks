@@ -1,0 +1,92 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, ConfigDict, HttpUrl, StringConstraints, field_validator
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.current_user import CurrentUser, get_current_user
+from app.database import get_engine
+from app.stores.models import SavedStore
+
+
+router = APIRouter(prefix="/api/stores", tags=["stores"])
+
+
+class SaveStoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    website_url: HttpUrl
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, name: str) -> str:
+        if "\x00" in name:
+            raise ValueError("Store name cannot contain a null character")
+        return name
+
+    @field_validator("website_url")
+    @classmethod
+    def validate_website_url(cls, url: HttpUrl) -> HttpUrl:
+        if not url.host or url.username is not None or url.password is not None:
+            raise ValueError("Enter a store URL with a host and without credentials")
+        if len(str(url)) > 512:
+            raise ValueError("Store URL must be at most 512 characters")
+        return url
+
+
+class SavedStoreResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    website_url: str
+    created_at: datetime
+
+
+@router.get("")
+def list_stores(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> list[SavedStoreResponse]:
+    statement = (
+        select(SavedStore)
+        .where(SavedStore.user_id == current_user.id)
+        .order_by(SavedStore.created_at.desc(), SavedStore.id.desc())
+    )
+    with Session(get_engine()) as session:
+        stores = [
+            SavedStoreResponse.model_validate(store)
+            for store in session.scalars(statement)
+        ]
+
+    response.headers["Cache-Control"] = "no-store"
+    return stores
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def save_store(
+    payload: SaveStoreRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SavedStoreResponse:
+    statement = (
+        insert(SavedStore)
+        .values(
+            user_id=current_user.id,
+            name=payload.name,
+            website_url=str(payload.website_url),
+        )
+        .on_conflict_do_nothing(index_elements=[SavedStore.user_id, SavedStore.website_url])
+        .returning(SavedStore)
+    )
+    with Session(get_engine()) as session, session.begin():
+        store = session.scalars(statement).one_or_none()
+        if store is None:
+            raise HTTPException(status_code=409, detail="This store URL is already saved")
+        return SavedStoreResponse.model_validate(store)
