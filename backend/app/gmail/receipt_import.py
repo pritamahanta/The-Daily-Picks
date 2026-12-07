@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_engine
 from app.gmail.models import GmailConnection
-from app.gmail.oauth import READ_SCOPE, GmailOAuthError, gmail_config, refresh_access_token
+from app.gmail.oauth import READ_SCOPE, GmailConfig, GmailOAuthError, gmail_config, refresh_access_token
 from app.gmail.routes import AuthenticatedUser
 from app.receipts.extract import extract_receipt, store_adapter
 from app.receipts.models import ReceiptImport
@@ -90,20 +90,51 @@ def find_message_body(part: dict, mime_type: str, depth: int = 0) -> str:
     return ""
 
 
+def message_text(payload: dict) -> str:
+    body = find_message_body(payload, "text/plain")
+    if body.strip():
+        return body
+    html = find_message_body(payload, "text/html")
+    if not html.strip():
+        return ""
+    parser = ReceiptHTMLText()
+    parser.feed(html)
+    parser.close()
+    return parser.text()
+
+
+def recent_message_ids(client: httpx.Client, query: str) -> dict[str, None]:
+    listing = client.get(MESSAGES_URL, params={"q": query, "maxResults": IMPORT_LIMIT})
+    listing.raise_for_status()
+    return dict.fromkeys(
+        row["id"] for row in listing.json().get("messages", [])[:IMPORT_LIMIT]
+        if isinstance(row.get("id"), str) and MESSAGE_ID.fullmatch(row["id"])
+    )
+
+
+def gmail_read_connection(user_id: UUID, sync_token: UUID | None = None) -> GmailConnection:
+    with Session(get_engine()) as session:
+        connection = session.get(GmailConnection, user_id)
+        if connection is None or not connection.email or not connection.has_scope(READ_SCOPE):
+            raise HTTPException(status_code=409, detail="Allow Gmail receipt access before importing.")
+        if sync_token is not None and connection.receipt_sync_token != sync_token:
+            raise HTTPException(status_code=409, detail="Gmail receipt sync preference changed.")
+        return connection
+
+
+def gmail_read_access_token(config: GmailConfig, encrypted_token: str) -> str:
+    try:
+        return refresh_access_token(config, encrypted_token)
+    except GmailOAuthError:
+        raise HTTPException(status_code=502, detail="Could not access Gmail. Reconnect the account and try again.") from None
+
+
 def receipt_draft(message: dict) -> dict | None:
     payload = message.get("payload") or {}
     headers = {part["name"].lower(): part["value"] for part in payload.get("headers", [])}
-    body = find_message_body(payload, "text/plain")
-    if not body.strip():
-        html = find_message_body(payload, "text/html")
-        if not html.strip():
-            return None
-        parser = ReceiptHTMLText()
-        parser.feed(html)
-        parser.close()
-        body = parser.text()
-        if not body:
-            return None
+    body = message_text(payload)
+    if not body:
+        return None
 
     draft = extract_receipt(headers.get("subject", ""), body)
     if draft.order_number is None and draft.total_minor is None:
@@ -140,30 +171,16 @@ def import_receipts_for_user(user_id: UUID, *, sync_token: UUID | None = None) -
     if config is None:
         raise HTTPException(status_code=503, detail="Gmail is not configured.")
 
-    with Session(get_engine()) as session:
-        connection = session.get(GmailConnection, user_id)
-        if connection is None or not connection.email or not connection.has_scope(READ_SCOPE):
-            raise HTTPException(status_code=409, detail="Allow Gmail receipt access before importing.")
-        if sync_token is not None and connection.receipt_sync_token != sync_token:
-            raise HTTPException(status_code=409, detail="Gmail receipt sync preference changed.")
-        email = connection.email
-        encrypted_token = connection.encrypted_refresh_token
-
-    try:
-        access_token = refresh_access_token(config, encrypted_token)
-    except GmailOAuthError:
-        raise HTTPException(status_code=502, detail="Could not access Gmail. Reconnect the account and try again.") from None
+    connection = gmail_read_connection(user_id, sync_token)
+    email = connection.email
+    encrypted_token = connection.encrypted_refresh_token
+    access_token = gmail_read_access_token(config, encrypted_token)
 
     candidates = []
     skipped = 0
     try:
         with httpx.Client(headers={"Authorization": f"Bearer {access_token}"}, timeout=5.0) as client:
-            listing = client.get(MESSAGES_URL, params={"q": RECEIPT_QUERY, "maxResults": IMPORT_LIMIT})
-            listing.raise_for_status()
-            message_ids = dict.fromkeys(
-                row["id"] for row in listing.json().get("messages", [])[:IMPORT_LIMIT]
-                if isinstance(row.get("id"), str) and MESSAGE_ID.fullmatch(row["id"])
-            )
+            message_ids = recent_message_ids(client, RECEIPT_QUERY)
             keys = {
                 message_id: "gmail:" + sha256(f"{email.casefold()}:{message_id}".encode()).hexdigest()
                 for message_id in message_ids

@@ -137,3 +137,7 @@ python -m app.gmail.sync_receipts --interval-minutes 15
 It checks opted-in accounts immediately and waits 15 minutes after each completed pass. Keep one worker process running alongside the web service. Imported drafts appear under **To review**. In a local terminal, stop it with **Ctrl+C**. To run a single pass, omit `--interval-minutes`.
 
 In **Gmail receipt access**, click **Check connection** to see the latest background sync result and time. Click **Refresh inbox** to load drafts added by the worker.
+
+## Preview Gmail shipment updates
+
+After granting receipt access, authorize with an app access token in Swagger and call **POST /api/gmail/preview-shipment-updates**. It checks up to 20 recent shipment notices from the last 30 days and returns suggestions only when the sender display name and order number match exactly one saved purchase. Verify each suggestion against the original email before updating tracking. Previewing makes no changes to purchases or shipments.

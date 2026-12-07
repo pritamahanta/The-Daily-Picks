@@ -17,6 +17,7 @@ from app.database import get_engine
 from app.gmail.receipt_import import router as gmail_receipt_import_router
 from app.gmail.routes import router as gmail_router
 from app.gmail.sending import router as gmail_send_router
+from app.gmail.shipment_preview import router as gmail_shipment_preview_router
 from app.login import router as login_router
 from app.purchases.routes import router as purchases_router
 from app.receipts.addresses import router as receipt_addresses_router
@@ -47,6 +48,7 @@ app.include_router(assistant_router)
 app.include_router(gmail_router)
 app.include_router(gmail_receipt_import_router)
 app.include_router(gmail_send_router)
+app.include_router(gmail_shipment_preview_router)
 
 
 @app.exception_handler(RequestValidationError)
