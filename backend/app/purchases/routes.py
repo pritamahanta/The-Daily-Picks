@@ -1,13 +1,20 @@
+from calendar import monthrange
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.purchases.models import Purchase, PurchaseItem
-from app.purchases.schemas import CreatePurchaseRequest, PurchaseResponse
+from app.purchases.schemas import (
+    CreatePurchaseRequest,
+    CurrencySpending,
+    MonthlySpendingResponse,
+    PurchaseResponse,
+)
 
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
@@ -57,3 +64,43 @@ def list_purchases(
 
     response.headers["Cache-Control"] = "no-store"
     return purchases
+
+
+@router.get("/spending")
+def get_monthly_spending(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+    month: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+) -> MonthlySpendingResponse:
+    try:
+        first_day = date.fromisoformat(f"{month}-01")
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="Enter a valid month in YYYY-MM format") from error
+
+    last_day = first_day.replace(day=monthrange(first_day.year, first_day.month)[1])
+    statement = (
+        select(
+            Purchase.currency,
+            func.sum(Purchase.total_minor).label("total_paid_minor"),
+            func.count().label("purchase_count"),
+        )
+        .where(
+            Purchase.user_id == current_user.id,
+            Purchase.purchased_on.between(first_day, last_day),
+        )
+        .group_by(Purchase.currency)
+        .order_by(Purchase.currency)
+    )
+
+    with Session(get_engine()) as session:
+        totals = [
+            CurrencySpending(
+                currency=row.currency,
+                total_paid_minor=str(row.total_paid_minor),
+                purchase_count=row.purchase_count,
+            )
+            for row in session.execute(statement)
+        ]
+
+    response.headers["Cache-Control"] = "no-store"
+    return MonthlySpendingResponse(month=month, totals=totals)

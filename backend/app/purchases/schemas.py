@@ -62,3 +62,15 @@ class PurchaseResponse(BaseModel):
     total_minor: int
     created_at: datetime
     items: list[PurchaseItemResponse]
+
+
+class CurrencySpending(BaseModel):
+    currency: str
+    # A monthly sum can exceed the JavaScript safe integer range.
+    total_paid_minor: str
+    purchase_count: int
+
+
+class MonthlySpendingResponse(BaseModel):
+    month: str
+    totals: list[CurrencySpending]
