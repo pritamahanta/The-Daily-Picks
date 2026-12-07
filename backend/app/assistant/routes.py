@@ -16,8 +16,16 @@ logger = logging.getLogger(__name__)
 
 
 def provider_error_message(status_code: int, code: str) -> str:
-    if code == "insufficient_quota":
-        return "The OpenAI project has insufficient API quota. Check billing and usage limits."
+    if code == "credit_balance_exhausted":
+        return "The OpenAI API credit balance is exhausted. Check API billing to restore access."
+    if code in {
+        "insufficient_quota",
+        "organization_usage_limit_exceeded",
+        "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+    }:
+        return "The OpenAI API quota or spend limit was reached. Check billing and usage limits."
     if status_code == 401:
         return "OpenAI rejected the API credentials. Check the server's API key."
     if code == "model_not_found":
