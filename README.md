@@ -39,6 +39,26 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. The page should show **API connected**. The API health response is available at http://127.0.0.1:8000/api/health. Check the database connection at http://127.0.0.1:8000/api/ready.
+Open the URL printed by Vite to reach the sign-in page. The API health response is available at http://127.0.0.1:8000/api/health. Check the database connection at http://127.0.0.1:8000/api/ready.
 
 To build the frontend for static hosting, run `npm run build` in `frontend`. If the frontend and API are deployed on different origins, set `VITE_API_BASE_URL` to the API origin before building and set `FRONTEND_ORIGIN` to the frontend origin on the API service. Use HTTPS origins without trailing slashes.
+
+
+## Build and run the beta container
+
+From the repository root, build the image. It serves the React frontend and FastAPI from the same URL.
+
+```sh
+docker build -t the-daily-picks .
+```
+
+Provide a private environment file outside the repository with `DATABASE_URL` for a PostgreSQL database reachable from the container and a persistent `AUTH_SECRET` generated with the command above. For hosted receipt forwarding, also provide `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` after configuring Postmark.
+
+Apply database migrations once per release, then start the web service.
+
+```sh
+docker run --rm --env-file ~/daily-picks-beta.env the-daily-picks python -m alembic upgrade head
+docker run --rm --env-file ~/daily-picks-beta.env -p 127.0.0.1:8000:8000 the-daily-picks
+```
+
+Open http://127.0.0.1:8000. On a container host, use the same image as a web service, expose it over HTTPS, and set the health check path to `/api/ready`. The container listens on `PORT` when provided and defaults to port 8000.

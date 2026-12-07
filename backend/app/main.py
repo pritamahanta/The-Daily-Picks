@@ -1,10 +1,12 @@
 import os
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -74,3 +76,11 @@ def ready() -> HealthResponse:
         raise HTTPException(status_code=503, detail="Database unavailable") from error
 
     return HealthResponse()
+
+
+frontend_dist = os.getenv("FRONTEND_DIST_DIR")
+if frontend_dist:
+    dist_path = Path(frontend_dist)
+    if not (dist_path / "index.html").is_file():
+        raise RuntimeError("FRONTEND_DIST_DIR must contain a built frontend with index.html.")
+    app.mount("/", StaticFiles(directory=dist_path, html=True), name="frontend")
