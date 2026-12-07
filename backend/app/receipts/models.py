@@ -39,3 +39,12 @@ class ReceiptImport(Base):
         DateTime(timezone=True),
         server_default=func.now(),
     )
+
+
+class ReceiptForwardingAddress(Base):
+    __tablename__ = "receipt_forwarding_addresses"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    address_key: Mapped[str] = mapped_column(String(32), unique=True)
