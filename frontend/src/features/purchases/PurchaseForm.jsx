@@ -1,13 +1,6 @@
 import { useRef, useState } from 'react'
+import { toMinorUnits } from '../../money.js'
 import { createPurchase } from './purchasesApi.js'
-
-function rupeesToPaise(value) {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim())
-  if (!match) return null
-
-  const paise = Number(match[1] + (match[2] ?? '').padEnd(2, '0'))
-  return Number.isSafeInteger(paise) ? paise : null
-}
 
 export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
   const nextItemKey = useRef(0)
@@ -23,7 +16,7 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
   async function submit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const total = rupeesToPaise(fields.get('total'))
+    const total = toMinorUnits(fields.get('total'), 'INR')
     const items = []
 
     if (total === null) {
@@ -33,7 +26,7 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
 
     for (const key of itemKeys) {
       const price = fields.get(`price-${key}`).trim()
-      const unitPrice = price ? rupeesToPaise(price) : null
+      const unitPrice = price ? toMinorUnits(price, 'INR') : null
       if (price && unitPrice === null) {
         setError('Enter item prices in rupees with up to two decimal places.')
         return

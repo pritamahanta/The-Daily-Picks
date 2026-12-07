@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatTotal } from './formatTotal.js'
+import { formatTotal } from '../../money.js'
 import { getMonthlySpending } from './purchasesApi.js'
 
 function currentMonth() {

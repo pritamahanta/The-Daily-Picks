@@ -3,13 +3,13 @@ import { formatDate } from '../../formatDate.js'
 import PurchaseRefunds from '../refunds/PurchaseRefunds.jsx'
 import PurchaseShipments from '../shipments/PurchaseShipments.jsx'
 import MonthlySpending from './MonthlySpending.jsx'
-import { formatTotal } from './formatTotal.js'
+import { formatTotal } from '../../money.js'
 import PurchaseForm from './PurchaseForm.jsx'
 import { listPurchases } from './purchasesApi.js'
 
 const PAGE_SIZE = 10
 
-function PurchaseRow({ purchase, accessToken }) {
+function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -38,7 +38,12 @@ function PurchaseRow({ purchase, accessToken }) {
         </details>
       )}
       <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} />
-      <PurchaseRefunds purchaseId={purchase.id} accessToken={accessToken} currency={purchase.currency} />
+      <PurchaseRefunds
+        purchaseId={purchase.id}
+        accessToken={accessToken}
+        currency={purchase.currency}
+        onSpendingChanged={onSpendingChanged}
+      />
     </li>
   )
 }
@@ -48,6 +53,7 @@ export default function PurchasesPanel({ accessToken }) {
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [spendingVersion, setSpendingVersion] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [savedMessage, setSavedMessage] = useState('')
 
@@ -121,7 +127,7 @@ export default function PurchasesPanel({ accessToken }) {
           onSaved={purchaseSaved}
         />
       )}
-      <MonthlySpending accessToken={accessToken} refreshKey={loadAttempt} />
+      <MonthlySpending accessToken={accessToken} refreshKey={`${loadAttempt}:${spendingVersion}`} />
       {savedMessage && <p role="status" className="mt-4 text-sm text-stone-700">{savedMessage}</p>}
       {error && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
@@ -140,7 +146,12 @@ export default function PurchasesPanel({ accessToken }) {
       {purchases?.length > 0 && (
         <ul className="mt-3 divide-y divide-stone-300">
           {purchases.slice(0, PAGE_SIZE).map((purchase) => (
-            <PurchaseRow key={purchase.id} purchase={purchase} accessToken={accessToken} />
+            <PurchaseRow
+              key={purchase.id}
+              purchase={purchase}
+              accessToken={accessToken}
+              onSpendingChanged={() => setSpendingVersion((version) => version + 1)}
+            />
           ))}
         </ul>
       )}
