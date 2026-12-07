@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -10,6 +11,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -36,6 +38,7 @@ class ReceiptImport(Base):
     purchase_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("purchases.id", name="fk_receipt_imports_purchase", ondelete="SET NULL")
     )
+    from_gmail: Mapped[bool] = mapped_column(Boolean, server_default=false())
     provider_message_id: Mapped[str] = mapped_column(String(255))
     sender_email: Mapped[str] = mapped_column(String(254))
     subject: Mapped[str] = mapped_column(String(512), server_default="")

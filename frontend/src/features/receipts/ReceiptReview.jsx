@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import PurchaseForm from '../purchases/PurchaseForm.jsx'
 import { approveReceipt, extractReceipt } from './receiptsApi.js'
 
-export default function ReceiptReview({ accessToken, receiptId, onCancel, onImported }) {
+export default function ReceiptReview({ accessToken, receiptId, fromGmail, onCancel, onImported }) {
   const [result, setResult] = useState(null)
 
   useEffect(() => {
@@ -56,12 +56,14 @@ export default function ReceiptReview({ accessToken, receiptId, onCancel, onImpo
           ? 'Check the details and fill in any missing information before importing.'
           : 'Check the details before importing.'}
       </p>
-      <details className="mt-3">
-        <summary className="w-fit cursor-pointer underline underline-offset-4">View original email</summary>
-        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere border border-stone-300 p-3 text-xs">
-          {body_text || 'No plain-text email body was received.'}
-        </pre>
-      </details>
+      {!fromGmail && (
+        <details className="mt-3">
+          <summary className="w-fit cursor-pointer underline underline-offset-4">View original email</summary>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere border border-stone-300 p-3 text-xs">
+            {body_text || 'No plain-text email body was received.'}
+          </pre>
+        </details>
+      )}
       <PurchaseForm
         accessToken={accessToken}
         draft={draft}

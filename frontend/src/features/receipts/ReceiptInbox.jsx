@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import GmailConnectionControls from '../gmail/GmailConnectionControls.jsx'
+import GmailReceiptImport from '../gmail/GmailReceiptImport.jsx'
 import ForwardingAddress from './ForwardingAddress.jsx'
 import ReceiptReview from './ReceiptReview.jsx'
 import { listReceipts, setReceiptArchived } from './receiptsApi.js'
@@ -16,7 +16,7 @@ const receivedAtFormat = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
 })
 
-function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onArchiveChanged }) {
+function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onInboxChanged }) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
@@ -91,7 +91,7 @@ function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported,
 
       setNotice({ message: archived ? 'Receipt archived.' : 'Receipt returned to review.' })
       if (archived) moveOffEmptyPendingPage()
-      onArchiveChanged()
+      onInboxChanged()
     } catch {
       setNotice({ error: 'Could not confirm the change. Refresh the inbox and try again.' })
     } finally {
@@ -127,7 +127,7 @@ function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported,
           {rows.slice(0, PAGE_SIZE).map((receipt) => (
             <li key={receipt.id} className="space-y-1.5 py-3">
               <p className="break-words font-medium">{receipt.subject || '(No subject)'}</p>
-              <p className="break-all text-stone-700">{receipt.sender_email}</p>
+              <p className="break-all text-stone-700">{receipt.from_gmail ? 'From Gmail' : receipt.sender_email}</p>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-stone-700">
                 <time dateTime={receipt.received_at}>{receivedAtFormat.format(new Date(receipt.received_at))}</time>
                 <span>{statusLabels[receipt.status]}</span>
@@ -162,6 +162,7 @@ function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported,
                 <ReceiptReview
                   accessToken={accessToken}
                   receiptId={receipt.id}
+                  fromGmail={receipt.from_gmail}
                   onCancel={closeReview}
                   onImported={(status) => {
                     setNotice({
@@ -203,7 +204,7 @@ function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported,
   )
 }
 
-export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onArchiveChanged }) {
+export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onInboxChanged }) {
   const [gmailOpened, setGmailOpened] = useState(false)
   return (
     <>
@@ -212,11 +213,7 @@ export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onP
         if (event.currentTarget.open) setGmailOpened(true)
       }}>
         <summary className="w-fit cursor-pointer text-sm font-medium">Gmail receipt access</summary>
-        {gmailOpened && (
-          <div className="mt-3">
-            <GmailConnectionControls accessToken={accessToken} purpose="receipts" />
-          </div>
-        )}
+        {gmailOpened && <GmailReceiptImport accessToken={accessToken} onInboxChanged={onInboxChanged} />}
       </details>
       <nav aria-label="Receipt view" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 pb-3 text-sm">
         <a
@@ -240,7 +237,7 @@ export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onP
         pendingOnly={pendingOnly}
         refreshKey={refreshKey}
         onPurchaseImported={onPurchaseImported}
-        onArchiveChanged={onArchiveChanged}
+        onInboxChanged={onInboxChanged}
       />
     </>
   )

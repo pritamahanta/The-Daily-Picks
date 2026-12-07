@@ -4,7 +4,6 @@ from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
-from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException, Response
 import httpx2 as httpx
 from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
@@ -13,7 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.database import get_engine
 from app.gmail.models import GmailConnection, GmailSendAttempt
-from app.gmail.oauth import GOOGLE_TIMEOUT, SEND_SCOPE, TOKEN_URL, GmailConfig, gmail_config
+from app.gmail.oauth import (
+    GOOGLE_TIMEOUT,
+    SEND_SCOPE,
+    GmailConfig,
+    GmailOAuthError,
+    gmail_config,
+    refresh_access_token,
+)
 from app.gmail.routes import AuthenticatedUser
 
 
@@ -40,16 +46,8 @@ class GmailSendResult(BaseModel):
 
 def deliver_message(payload: GmailSendRequest, config: GmailConfig, encrypted_token: str) -> GmailSendResult:
     try:
-        refresh_token = config.cipher.decrypt(encrypted_token.encode()).decode()
-        token_response = httpx.post(TOKEN_URL, data={
-            "client_id": config.client_id,
-            "client_secret": config.client_secret,
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-        }, timeout=GOOGLE_TIMEOUT)
-        token_response.raise_for_status()
-        access_token = token_response.json()["access_token"]
-    except (InvalidToken, httpx.HTTPError, KeyError, TypeError, ValueError):
+        access_token = refresh_access_token(config, encrypted_token)
+    except GmailOAuthError:
         return GmailSendResult(status="failed")
 
     message = EmailMessage()

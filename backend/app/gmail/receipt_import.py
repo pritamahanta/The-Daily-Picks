@@ -1,0 +1,158 @@
+from base64 import b64decode
+from binascii import Error as Base64Error
+from email.utils import parseaddr
+from hashlib import sha256
+import re
+
+from fastapi import APIRouter, HTTPException, Response
+import httpx2 as httpx
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.database import get_engine
+from app.gmail.models import GmailConnection
+from app.gmail.oauth import READ_SCOPE, GmailOAuthError, gmail_config, refresh_access_token
+from app.gmail.routes import AuthenticatedUser
+from app.receipts.extract import extract_receipt, store_adapter
+from app.receipts.models import ReceiptImport
+
+
+router = APIRouter(prefix="/api/gmail", tags=["gmail"])
+MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+IMPORT_LIMIT = 20
+MAX_ENCODED_BODY = 340_000
+RECEIPT_QUERY = (
+    'newer_than:30d -in:sent '
+    '{subject:"order confirmation" subject:"thank you for your order" '
+    'subject:"thanks for your order" (subject:order subject:confirmed) (subject:order subject:placed)}'
+)
+MESSAGE_ID = re.compile(r"[a-zA-Z0-9_-]{1,120}")
+
+
+class GmailImportResult(BaseModel):
+    added: int
+    already_present: int
+    skipped: int
+
+
+def find_plain_body(part: dict, depth: int = 0) -> str:
+    if depth >= 12 or part.get("filename"):
+        return ""
+    if part.get("mimeType") == "text/plain":
+        body = part.get("body") or {}
+        encoded = body.get("data", "")
+        if not isinstance(encoded, str) or len(encoded) > MAX_ENCODED_BODY:
+            return ""
+        try:
+            decoded = b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
+        except (Base64Error, ValueError):
+            return ""
+        return decoded[:250_000].decode("utf-8", errors="replace")
+    if not (part.get("mimeType") or "").startswith("multipart/"):
+        return ""
+    for child in part.get("parts") or []:
+        if text := find_plain_body(child, depth + 1):
+            return text
+    return ""
+
+
+def receipt_draft(message: dict) -> dict | None:
+    payload = message.get("payload") or {}
+    headers = {part["name"].lower(): part["value"] for part in payload.get("headers", [])}
+    body = find_plain_body(payload)
+    if not body:
+        return None
+
+    draft = extract_receipt(headers.get("subject", ""), body)
+    if draft.order_number is None and draft.total_minor is None:
+        return None
+    if draft.store_name is None:
+        display_name, _ = parseaddr(headers.get("from", ""))
+        try:
+            draft.store_name = store_adapter.validate_python(" ".join(display_name.split()))
+        except ValidationError:
+            pass
+
+    summary = draft.store_name or "Store receipt"
+    if draft.order_number:
+        summary += f" · Order {draft.order_number}"
+    return {
+        "subject": summary,
+        "sender_email": "",
+        "body_text": "",
+        "status": "needs_review",
+        "from_gmail": True,
+        "draft_data": draft.model_dump(mode="json"),
+    }
+
+
+@router.post("/import-receipts")
+def import_recent_receipts(current_user: AuthenticatedUser, response: Response) -> GmailImportResult:
+    config = gmail_config()
+    if config is None:
+        raise HTTPException(status_code=503, detail="Gmail is not configured.")
+
+    with Session(get_engine()) as session:
+        connection = session.get(GmailConnection, current_user.id)
+        if connection is None or not connection.email or not connection.has_scope(READ_SCOPE):
+            raise HTTPException(status_code=409, detail="Allow Gmail receipt access before importing.")
+        email = connection.email
+        encrypted_token = connection.encrypted_refresh_token
+
+    try:
+        access_token = refresh_access_token(config, encrypted_token)
+    except GmailOAuthError:
+        raise HTTPException(status_code=502, detail="Could not access Gmail. Reconnect the account and try again.") from None
+
+    candidates = []
+    skipped = 0
+    try:
+        with httpx.Client(headers={"Authorization": f"Bearer {access_token}"}, timeout=5.0) as client:
+            listing = client.get(MESSAGES_URL, params={"q": RECEIPT_QUERY, "maxResults": IMPORT_LIMIT})
+            listing.raise_for_status()
+            message_ids = dict.fromkeys(
+                row["id"] for row in listing.json().get("messages", [])[:IMPORT_LIMIT]
+                if isinstance(row.get("id"), str) and MESSAGE_ID.fullmatch(row["id"])
+            )
+            keys = {
+                message_id: "gmail:" + sha256(f"{email.casefold()}:{message_id}".encode()).hexdigest()
+                for message_id in message_ids
+            }
+            with Session(get_engine()) as session:
+                known = set(session.scalars(select(ReceiptImport.provider_message_id).where(
+                    ReceiptImport.user_id == current_user.id,
+                    ReceiptImport.provider_message_id.in_(list(keys.values())),
+                )))
+            for message_id, key in keys.items():
+                if key in known:
+                    continue
+                message = client.get(f"{MESSAGES_URL}/{message_id}", params={"format": "full"})
+                if message.status_code == 404:
+                    skipped += 1
+                    continue
+                message.raise_for_status()
+                draft = receipt_draft(message.json())
+                if draft is None:
+                    skipped += 1
+                    continue
+                candidates.append(dict(draft, user_id=current_user.id, provider_message_id=key))
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not read recent Gmail receipts. Try again.") from None
+
+    added = 0
+    if candidates:
+        statement = (
+            insert(ReceiptImport).values(candidates)
+            .on_conflict_do_nothing(index_elements=[ReceiptImport.user_id, ReceiptImport.provider_message_id])
+            .returning(ReceiptImport.id)
+        )
+        with Session(get_engine()) as session, session.begin():
+            current = session.get(GmailConnection, current_user.id, with_for_update=True)
+            if current is None or current.encrypted_refresh_token != encrypted_token or not current.has_scope(READ_SCOPE):
+                raise HTTPException(status_code=409, detail="The Gmail connection changed. Start the import again.")
+            added = len(session.scalars(statement).all())
+
+    response.headers["Cache-Control"] = "no-store"
+    return GmailImportResult(added=added, already_present=len(known) + len(candidates) - added, skipped=skipped)

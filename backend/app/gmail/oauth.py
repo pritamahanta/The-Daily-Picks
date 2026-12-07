@@ -4,7 +4,7 @@ from hashlib import sha256
 import os
 from urllib.parse import urlencode
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 import httpx2 as httpx
 from pydantic import EmailStr, TypeAdapter, ValidationError
 
@@ -95,4 +95,23 @@ def exchange_code(
         token = config.cipher.encrypt(tokens["refresh_token"].encode()).decode()
         return email, token, " ".join(sorted(scopes & {READ_SCOPE, SEND_SCOPE}))
     except (httpx.HTTPError, KeyError, TypeError, ValueError, ValidationError) as error:
+        raise GmailOAuthError from error
+
+
+
+def refresh_access_token(config: GmailConfig, encrypted_token: str) -> str:
+    try:
+        refresh_token = config.cipher.decrypt(encrypted_token.encode()).decode()
+        response = httpx.post(TOKEN_URL, data={
+            "client_id": config.client_id,
+            "client_secret": config.client_secret,
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+        }, timeout=GOOGLE_TIMEOUT)
+        response.raise_for_status()
+        access_token = response.json()["access_token"]
+        if not isinstance(access_token, str) or not access_token:
+            raise GmailOAuthError
+        return access_token
+    except (InvalidToken, httpx.HTTPError, KeyError, TypeError, ValueError) as error:
         raise GmailOAuthError from error

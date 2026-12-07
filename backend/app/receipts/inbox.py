@@ -24,6 +24,7 @@ PENDING_RECEIPT_STATUSES = ("received", "needs_review")
 class ReceiptSummary(BaseModel):
     id: UUID
     sender_email: str
+    from_gmail: bool
     subject: str
     status: Literal["received", "needs_review", "imported", "archived"]
     received_at: datetime
@@ -41,6 +42,7 @@ def list_receipts(
         select(
             ReceiptImport.id,
             ReceiptImport.sender_email,
+            ReceiptImport.from_gmail,
             ReceiptImport.subject,
             ReceiptImport.status,
             ReceiptImport.received_at,
@@ -244,6 +246,7 @@ def approve_receipt(
         purchase = find_matching_purchase(session, current_user.id, payload)
         if purchase is None:
             purchase = add_purchase(session, current_user.id, payload)
+            purchase.from_gmail = receipt.from_gmail
         else:
             response.status_code = status.HTTP_200_OK
 

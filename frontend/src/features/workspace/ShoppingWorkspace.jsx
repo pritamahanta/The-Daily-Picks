@@ -90,7 +90,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             refreshKey={receiptRefreshKey}
             pendingOnly={new URLSearchParams(query).get('view') === 'pending'}
             onPurchaseImported={purchaseChanged}
-            onArchiveChanged={() => setReceiptVersion((version) => version + 1)}
+            onInboxChanged={() => setReceiptVersion((version) => version + 1)}
           />
         )}
         {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}

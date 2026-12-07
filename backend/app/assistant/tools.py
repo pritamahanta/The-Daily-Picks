@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.database import get_engine
 from app.purchases.models import Purchase, PurchaseItem
 from app.shipments.models import Shipment
-from app.shipments.routes import require_owned_purchase
 
 
 class SearchArgs(BaseModel):
@@ -73,6 +72,7 @@ def search_purchases(user_id: UUID, query: str) -> dict:
         select(Purchase.id, Purchase.store_name, Purchase.order_number, Purchase.purchased_on)
         .where(
             Purchase.user_id == user_id,
+            Purchase.from_gmail.is_(False),
             or_(
                 Purchase.store_name.icontains(query, autoescape=True),
                 Purchase.order_number.icontains(query, autoescape=True),
@@ -113,7 +113,13 @@ def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
         .limit(SHIPMENT_LIMIT + 1)
     )
     with Session(get_engine()) as session:
-        require_owned_purchase(session, purchase_id, user_id)
+        visible = session.scalar(select(Purchase.id).where(
+            Purchase.id == purchase_id,
+            Purchase.user_id == user_id,
+            Purchase.from_gmail.is_(False),
+        ))
+        if visible is None:
+            raise HTTPException(status_code=404, detail="Purchase not found")
         rows = session.execute(statement).mappings().all()
 
     today = datetime.now(DELIVERY_TIMEZONE).date()
@@ -150,6 +156,7 @@ def draft_delivery_email(user_id: UUID, purchase_id: UUID) -> dict | DeliveryEma
         .where(
             Purchase.id == purchase_id,
             Purchase.user_id == user_id,
+            Purchase.from_gmail.is_(False),
             Purchase.order_number.is_not(None),
             Shipment.status.in_(("pending", "shipped")),
             Shipment.expected_delivery_on < today,
