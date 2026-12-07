@@ -14,6 +14,7 @@ class GmailConnection(Base):
     email: Mapped[str | None] = mapped_column(String(254))
     encrypted_refresh_token: Mapped[str | None] = mapped_column(Text)
     granted_scopes: Mapped[str | None] = mapped_column(Text)
+    receipt_sync_token: Mapped[UUID | None] = mapped_column()
     pending_scope: Mapped[str | None] = mapped_column(String(128))
     state_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     code_verifier: Mapped[str | None] = mapped_column(String(86))

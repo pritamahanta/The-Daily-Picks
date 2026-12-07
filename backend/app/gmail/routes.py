@@ -3,6 +3,7 @@ from hashlib import sha256
 import logging
 from secrets import token_urlsafe
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -38,10 +39,15 @@ class GmailStatus(BaseModel):
     email: str | None
     can_import: bool
     can_send: bool
+    receipt_sync_enabled: bool
 
 
 class GmailAuthorization(BaseModel):
     url: str
+
+
+class ReceiptSyncPreference(BaseModel):
+    enabled: bool
 
 
 @router.get("/connection")
@@ -53,9 +59,26 @@ def connection_status(current_user: AuthenticatedUser, response: Response) -> Gm
             email=record.email if record and record.encrypted_refresh_token else None,
             can_import=bool(record and record.has_scope(READ_SCOPE)),
             can_send=bool(record and record.has_scope(SEND_SCOPE)),
+            receipt_sync_enabled=bool(record and record.receipt_sync_token and record.has_scope(READ_SCOPE)),
         )
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.put("/receipt-sync")
+def set_receipt_sync(
+    preference: ReceiptSyncPreference, current_user: AuthenticatedUser, response: Response,
+) -> ReceiptSyncPreference:
+    if preference.enabled and gmail_config() is None:
+        raise HTTPException(status_code=503, detail="Gmail is not configured.")
+    with Session(get_engine()) as session, session.begin():
+        record = session.get(GmailConnection, current_user.id, with_for_update=True)
+        if preference.enabled and (record is None or not record.email or not record.has_scope(READ_SCOPE)):
+            raise HTTPException(status_code=409, detail="Allow Gmail receipt access before enabling sync.")
+        if record is not None:
+            record.receipt_sync_token = (record.receipt_sync_token or uuid4()) if preference.enabled else None
+    response.headers["Cache-Control"] = "no-store"
+    return preference
 
 
 @router.post("/connect")

@@ -4,6 +4,7 @@ from email.utils import parseaddr
 from hashlib import sha256
 from html.parser import HTMLParser
 import re
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
 import httpx2 as httpx
@@ -129,14 +130,22 @@ def receipt_draft(message: dict) -> dict | None:
 
 @router.post("/import-receipts")
 def import_recent_receipts(current_user: AuthenticatedUser, response: Response) -> GmailImportResult:
+    result = import_receipts_for_user(current_user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+def import_receipts_for_user(user_id: UUID, *, sync_token: UUID | None = None) -> GmailImportResult:
     config = gmail_config()
     if config is None:
         raise HTTPException(status_code=503, detail="Gmail is not configured.")
 
     with Session(get_engine()) as session:
-        connection = session.get(GmailConnection, current_user.id)
+        connection = session.get(GmailConnection, user_id)
         if connection is None or not connection.email or not connection.has_scope(READ_SCOPE):
             raise HTTPException(status_code=409, detail="Allow Gmail receipt access before importing.")
+        if sync_token is not None and connection.receipt_sync_token != sync_token:
+            raise HTTPException(status_code=409, detail="Gmail receipt sync preference changed.")
         email = connection.email
         encrypted_token = connection.encrypted_refresh_token
 
@@ -161,7 +170,7 @@ def import_recent_receipts(current_user: AuthenticatedUser, response: Response) 
             }
             with Session(get_engine()) as session:
                 known = set(session.scalars(select(ReceiptImport.provider_message_id).where(
-                    ReceiptImport.user_id == current_user.id,
+                    ReceiptImport.user_id == user_id,
                     ReceiptImport.provider_message_id.in_(list(keys.values())),
                 )))
             for message_id, key in keys.items():
@@ -176,7 +185,7 @@ def import_recent_receipts(current_user: AuthenticatedUser, response: Response) 
                 if draft is None:
                     skipped += 1
                     continue
-                candidates.append(dict(draft, user_id=current_user.id, provider_message_id=key))
+                candidates.append(dict(draft, user_id=user_id, provider_message_id=key))
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         raise HTTPException(status_code=502, detail="Could not read recent Gmail receipts. Try again.") from None
 
@@ -188,10 +197,11 @@ def import_recent_receipts(current_user: AuthenticatedUser, response: Response) 
             .returning(ReceiptImport.id)
         )
         with Session(get_engine()) as session, session.begin():
-            current = session.get(GmailConnection, current_user.id, with_for_update=True)
+            current = session.get(GmailConnection, user_id, with_for_update=True)
             if current is None or current.encrypted_refresh_token != encrypted_token or not current.has_scope(READ_SCOPE):
                 raise HTTPException(status_code=409, detail="The Gmail connection changed. Start the import again.")
+            if sync_token is not None and current.receipt_sync_token != sync_token:
+                raise HTTPException(status_code=409, detail="Gmail receipt sync preference changed.")
             added = len(session.scalars(statement).all())
 
-    response.headers["Cache-Control"] = "no-store"
     return GmailImportResult(added=added, already_present=len(known) + len(candidates) - added, skipped=skipped)
