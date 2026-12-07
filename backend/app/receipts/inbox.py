@@ -59,6 +59,26 @@ def list_receipts(
     return summaries
 
 
+class ReceiptReviewCount(BaseModel):
+    pending_count: int
+
+
+@router.get("/review-count")
+def count_receipts_to_review(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> ReceiptReviewCount:
+    statement = select(func.count()).select_from(ReceiptImport).where(
+        ReceiptImport.user_id == current_user.id,
+        ReceiptImport.status.in_(("received", "needs_review")),
+    )
+    with Session(get_engine()) as session:
+        count = session.execute(statement).scalar_one()
+
+    response.headers["Cache-Control"] = "no-store"
+    return ReceiptReviewCount(pending_count=count)
+
+
 class ReceiptExtraction(BaseModel):
     receipt_id: UUID
     status: Literal["needs_review"] = "needs_review"

@@ -8,6 +8,13 @@ export function listReceipts(accessToken, { limit, offset, signal }) {
   })
 }
 
+export function getReceiptReviewCount(accessToken, signal) {
+  return fetch(`${apiOrigin}/api/receipts/review-count`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  })
+}
+
 export function requestForwardingAddress(accessToken) {
   return fetch(`${apiOrigin}/api/receipts/forwarding-address`, {
     method: 'POST',

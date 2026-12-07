@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
+import ReceiptReviewSummary from '../receipts/ReceiptReviewSummary.jsx'
 import StoresPanel from '../stores/StoresPanel.jsx'
 
 const pages = [
@@ -67,6 +68,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           <>
             <p className="break-all text-sm text-stone-700">{user.email}</p>
             <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
+            <ReceiptReviewSummary accessToken={accessToken} refreshKey={purchaseVersion} />
           </>
         )}
         {page.href === '#/purchases' && (
