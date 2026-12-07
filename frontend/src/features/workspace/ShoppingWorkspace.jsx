@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import AskPanel from '../assistant/AskPanel.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
@@ -10,6 +11,7 @@ const pages = [
   { href: '#/purchases', label: 'Purchases' },
   { href: '#/receipts', label: 'Receipt inbox' },
   { href: '#/stores', label: 'Stores' },
+  { href: '#/ask', label: 'Ask' },
 ]
 
 function currentLocation() {
@@ -92,6 +94,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           />
         )}
         {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
+        {page.href === '#/ask' && <AskPanel accessToken={accessToken} />}
       </main>
     </>
   )

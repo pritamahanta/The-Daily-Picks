@@ -75,14 +75,14 @@ For later releases, run migrations from the version being deployed before select
 
 Render's Free web service sleeps after inactivity, so the first request can be slow. Configure live receipt forwarding separately by adding `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` in the service environment when the Postmark inbound domain and webhook are ready. See [Render Free service limits](https://render.com/docs/free).
 
-## Order assistant API
+## Order assistant
 
 Install the updated backend requirements. Set `OPENAI_API_KEY` in the backend environment and restart it. The assistant uses `gpt-5.4-mini` by default. You can set `OPENAI_MODEL` to a model available to your API project that supports Responses API function calling.
 
-In `/docs`, sign in through `POST /api/auth/login`, then use **Authorize** to provide the returned access token. Try `POST /api/assistant/ask` with an order number you have saved.
+Sign in to the app, open **Ask**, and enter a question about a saved order. For API testing in `/docs`, sign in through `POST /api/auth/login`, then use **Authorize** to provide the returned access token. Try `POST /api/assistant/ask` with an order number you have saved.
 
 ```json
-{"question":"What is the latest shipment status for order FFE123074?"}
+{"question":"What is the latest shipment status for order ORDER-1234?"}
 ```
 
 The model receives the question and the purchase and shipment summaries it requests. Each question runs independently. The tools read saved records for the signed-in account. They do not contact the carrier or send email.
