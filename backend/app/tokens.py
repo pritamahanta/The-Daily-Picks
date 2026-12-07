@@ -29,3 +29,15 @@ def create_access_token(user_id: UUID, signing_key: bytes) -> str:
         signing_key,
         algorithm=TOKEN_ALGORITHM,
     )
+
+
+def read_access_token_subject(token: str, signing_key: bytes) -> UUID:
+    claims = jwt.decode(
+        token,
+        signing_key,
+        algorithms=[TOKEN_ALGORITHM],
+        issuer=TOKEN_ISSUER,
+        audience=TOKEN_AUDIENCE,
+        options={"require": ["sub", "iat", "exp", "iss", "aud"]},
+    )
+    return UUID(claims["sub"])

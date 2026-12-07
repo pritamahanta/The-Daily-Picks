@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.current_user import router as current_user_router
 from app.database import get_engine
 from app.login import router as login_router
 from app.registration import router as registration_router
@@ -21,6 +22,7 @@ class HealthResponse(BaseModel):
 app = FastAPI(title="The Daily Picks API")
 app.include_router(registration_router)
 app.include_router(login_router)
+app.include_router(current_user_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -40,6 +42,7 @@ if frontend_origin:
         CORSMiddleware,
         allow_origins=[frontend_origin],
         allow_methods=["GET", "POST"],
+        allow_headers=["Authorization"],
     )
 
 
