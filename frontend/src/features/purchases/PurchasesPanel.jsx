@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { formatDate } from '../../formatDate.js'
+import PurchaseShipments from '../shipments/PurchaseShipments.jsx'
 import MonthlySpending from './MonthlySpending.jsx'
 import { formatTotal } from './formatTotal.js'
 import PurchaseForm from './PurchaseForm.jsx'
@@ -6,16 +8,7 @@ import { listPurchases } from './purchasesApi.js'
 
 const PAGE_SIZE = 10
 
-const dateFormat = new Intl.DateTimeFormat('en-IN', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-})
-
-function PurchaseRow({ purchase }) {
-  const purchasedOn = new Date(`${purchase.purchased_on}T00:00:00Z`)
-
+function PurchaseRow({ purchase, accessToken }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -25,7 +18,7 @@ function PurchaseRow({ purchase }) {
         </p>
       </div>
       <p className="mt-1 break-words text-xs text-stone-700">
-        <time dateTime={purchase.purchased_on}>{dateFormat.format(purchasedOn)}</time>
+        <time dateTime={purchase.purchased_on}>{formatDate(purchase.purchased_on)}</time>
         {purchase.order_number && <> · Order {purchase.order_number}</>}
       </p>
       {purchase.items.length > 0 && (
@@ -43,6 +36,7 @@ function PurchaseRow({ purchase }) {
           </ul>
         </details>
       )}
+      <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} />
     </li>
   )
 }
@@ -144,7 +138,7 @@ export default function PurchasesPanel({ accessToken }) {
       {purchases?.length > 0 && (
         <ul className="mt-3 divide-y divide-stone-300">
           {purchases.slice(0, PAGE_SIZE).map((purchase) => (
-            <PurchaseRow key={purchase.id} purchase={purchase} />
+            <PurchaseRow key={purchase.id} purchase={purchase} accessToken={accessToken} />
           ))}
         </ul>
       )}
