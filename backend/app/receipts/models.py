@@ -12,6 +12,7 @@ from sqlalchemy import (
     Uuid,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base
@@ -39,6 +40,7 @@ class ReceiptImport(Base):
     sender_email: Mapped[str] = mapped_column(String(254))
     subject: Mapped[str] = mapped_column(String(512), server_default="")
     body_text: Mapped[str] = mapped_column(Text)
+    draft_data: Mapped[dict[str, str | int | None] | None] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[str] = mapped_column(String(16), server_default="received")
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

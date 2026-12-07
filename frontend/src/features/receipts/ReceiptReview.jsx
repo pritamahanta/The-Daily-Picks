@@ -25,7 +25,7 @@ export default function ReceiptReview({ accessToken, receiptId, onCancel, onImpo
         const receipt = await response.json()
         if (!controller.signal.aborted) setResult({ receipt })
       } catch {
-        if (!controller.signal.aborted) setResult({ error: 'Could not prepare this receipt for review.' })
+        if (!controller.signal.aborted) setResult({ error: 'Could not load this receipt for review.' })
       }
     }
 
@@ -38,7 +38,7 @@ export default function ReceiptReview({ accessToken, receiptId, onCancel, onImpo
       <div className="mt-3 space-y-3">
         {result?.error
           ? <p role="alert" className="text-red-800">{result.error}</p>
-          : <p role="status" className="text-stone-700">Preparing receipt…</p>}
+          : <p role="status" className="text-stone-700">Loading receipt…</p>}
         <button type="button" className="underline underline-offset-4" onClick={onCancel}>Cancel review</button>
       </div>
     )

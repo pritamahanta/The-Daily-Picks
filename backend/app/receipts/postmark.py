@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.database import get_engine
 from app.models import User
 from app.receipts.addresses import get_inbound_domain
+from app.receipts.extract import extract_receipt
 from app.receipts.models import ReceiptForwardingAddress, ReceiptImport
 
 
@@ -90,6 +91,7 @@ def store_receipt(payload: PostmarkInbound) -> PostmarkReceiptResponse:
         if user_id is None:
             raise HTTPException(status_code=403, detail="Inbound message is not accepted")
 
+        draft = extract_receipt(payload.subject, payload.body)
         statement = (
             insert(ReceiptImport)
             .values(
@@ -98,6 +100,8 @@ def store_receipt(payload: PostmarkInbound) -> PostmarkReceiptResponse:
                 sender_email=sender,
                 subject=payload.subject,
                 body_text=payload.body,
+                status="needs_review",
+                draft_data=draft.model_dump(mode="json"),
             )
             .on_conflict_do_nothing(
                 index_elements=[ReceiptImport.user_id, ReceiptImport.provider_message_id]

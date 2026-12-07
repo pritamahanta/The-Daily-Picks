@@ -90,12 +90,17 @@ def extract_receipt_draft(
             raise HTTPException(status_code=409, detail="This receipt has already been imported")
 
         body_text = receipt.body_text
-        draft = extract_receipt(receipt.subject, body_text)
+        if receipt.draft_data is None:
+            # Prepare receipts that arrived before automatic extraction was enabled.
+            draft = extract_receipt(receipt.subject, body_text)
+            receipt.draft_data = draft.model_dump(mode="json")
+            receipt.status = "needs_review"
+        else:
+            draft = ReceiptDraft.model_validate(receipt.draft_data)
         missing = [
             field for field in ("store_name", "purchased_on", "currency", "total_minor")
             if getattr(draft, field) is None
         ]
-        receipt.status = "needs_review"
 
     response.headers["Cache-Control"] = "no-store"
     return ReceiptExtraction(
