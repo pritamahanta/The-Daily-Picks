@@ -4,6 +4,7 @@ import { askOrderQuestion } from './assistantApi.js'
 const errorMessages = {
   401: 'Sign in again to ask about your orders.',
   422: 'Could not read this question. Edit it or start a new conversation.',
+  500: 'The order lookup failed on the server. Check the backend terminal.',
   503: 'The order assistant is unavailable right now.',
 }
 const lookupError = 'Could not finish the order lookup. Try again.'
@@ -42,6 +43,13 @@ export default function AskPanel({ accessToken }) {
       const response = await askOrderQuestion(accessToken, text, previousTurns, controller.signal)
       if (controller.signal.aborted) return
       if (!response.ok) {
+        if (response.status === 502 || response.status === 504) {
+          const result = await response.json().catch(() => null)
+          if (!controller.signal.aborted) {
+            setError(typeof result?.detail === 'string' ? result.detail : lookupError)
+          }
+          return
+        }
         setError(errorMessages[response.status] ?? lookupError)
         return
       }
@@ -52,7 +60,7 @@ export default function AskPanel({ accessToken }) {
         setQuestion('')
       }
     } catch {
-      if (!controller.signal.aborted) setError(lookupError)
+      if (!controller.signal.aborted) setError('Could not read the assistant response. Check that the backend is running.')
     } finally {
       activeRequest.current = null
       if (!controller.signal.aborted) setLoading(false)

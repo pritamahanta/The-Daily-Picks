@@ -57,13 +57,20 @@ def answer_order_question(
             max_output_tokens=800,
         )
         if result.status != "completed":
-            break
+            if result.incomplete_details and result.incomplete_details.reason == "max_output_tokens":
+                raise AssistantRunError("output_token_limit")
+            raise AssistantRunError("model_response_incomplete")
 
         calls = [item for item in result.output if item.type == "function_call"]
-        if not calls and result.output_text.strip():
-            return result.output_text.strip()
-        if len(calls) != 1 or step == MAX_TOOL_CALLS:
-            break
+        if not calls:
+            answer = result.output_text.strip()
+            if answer:
+                return answer
+            raise AssistantRunError("empty_answer")
+        if step == MAX_TOOL_CALLS:
+            raise AssistantRunError("tool_budget_exhausted")
+        if len(calls) != 1:
+            raise AssistantRunError("unexpected_parallel_calls")
 
         call = calls[0]
         output = call_tool(user_id, call.name, call.arguments)
@@ -74,4 +81,4 @@ def answer_order_question(
             "output": json.dumps(output),
         })
 
-    raise AssistantRunError
+    raise AssistantRunError("tool_budget_exhausted")
