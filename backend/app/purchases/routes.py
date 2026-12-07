@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
@@ -30,3 +31,29 @@ def create_purchase(
         session.add(purchase)
         session.flush()
         return PurchaseResponse.model_validate(purchase)
+
+
+@router.get("")
+def list_purchases(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> list[PurchaseResponse]:
+    statement = (
+        select(Purchase)
+        .where(Purchase.user_id == current_user.id)
+        .options(selectinload(Purchase.items))
+        .order_by(Purchase.purchased_on.desc(), Purchase.created_at.desc(), Purchase.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    with Session(get_engine()) as session:
+        purchases = [
+            PurchaseResponse.model_validate(purchase)
+            for purchase in session.scalars(statement)
+        ]
+
+    response.headers["Cache-Control"] = "no-store"
+    return purchases
