@@ -13,24 +13,35 @@ RefundReference = Annotated[str, StringConstraints(
 )]
 
 
-class CreateRefundRequest(BaseModel):
+class RefundStatusFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    amount_minor: MinorAmount = Field(gt=0)
     status: RefundStatus = "pending"
-    refund_reference: RefundReference | None = None
-    requested_on: date | None = None
     refunded_on: date | None = None
 
     @model_validator(mode="after")
-    def validate_dates(self) -> Self:
+    def validate_confirmation(self) -> Self:
         if self.status == "confirmed" and self.refunded_on is None:
             raise ValueError("A confirmed refund requires a refund date")
         if self.status != "confirmed" and self.refunded_on is not None:
             raise ValueError("A refund date requires confirmed status")
+        return self
+
+
+class CreateRefundRequest(RefundStatusFields):
+    amount_minor: MinorAmount = Field(gt=0)
+    refund_reference: RefundReference | None = None
+    requested_on: date | None = None
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> Self:
         if self.requested_on and self.refunded_on and self.refunded_on < self.requested_on:
             raise ValueError("The refund date cannot be before the request date")
         return self
+
+
+class ResolveRefundRequest(RefundStatusFields):
+    status: Literal["confirmed", "cancelled"] = Field()
 
 
 class RefundResponse(BaseModel):
