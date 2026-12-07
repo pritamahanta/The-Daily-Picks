@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react'
+import { listPurchases } from './purchasesApi.js'
+
+const PAGE_SIZE = 10
+
+const dateFormat = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+function formatTotal(amount, currency) {
+  const formatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency })
+  const digits = formatter.resolvedOptions().maximumFractionDigits
+  if (digits === 0) return formatter.format(amount)
+
+  const minorUnits = String(amount).padStart(digits + 1, '0')
+  const decimal = `${minorUnits.slice(0, -digits)}.${minorUnits.slice(-digits)}`
+  return formatter.format(decimal)
+}
+
+function PurchaseRow({ purchase }) {
+  const purchasedOn = new Date(`${purchase.purchased_on}T00:00:00Z`)
+
+  return (
+    <li className="py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="break-words text-sm font-medium">{purchase.store_name}</p>
+        <p className="text-sm font-medium tabular-nums">
+          {formatTotal(purchase.total_minor, purchase.currency)}
+        </p>
+      </div>
+      <p className="mt-1 break-words text-xs text-stone-700">
+        <time dateTime={purchase.purchased_on}>{dateFormat.format(purchasedOn)}</time>
+        {purchase.order_number && <> · Order {purchase.order_number}</>}
+      </p>
+      {purchase.items.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="w-fit cursor-pointer underline underline-offset-4">
+            View items ({purchase.items.length})
+          </summary>
+          <ul className="mt-2 space-y-1.5 pl-4 text-stone-700">
+            {purchase.items.map((item) => (
+              <li key={item.id} className="break-words">
+                {item.quantity} × {item.name}{item.variant && <> · {item.variant}</>}
+                {item.unit_price_minor !== null && <> · {formatTotal(item.unit_price_minor, purchase.currency)} each</>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  )
+}
+
+export default function PurchasesPanel({ accessToken }) {
+  const [offset, setOffset] = useState(0)
+  const [purchases, setPurchases] = useState(null)
+  const [error, setError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function load() {
+      try {
+        const response = await listPurchases(accessToken, {
+          limit: PAGE_SIZE + 1,
+          offset,
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        if (response.status === 401) {
+          setError('Sign in again to see your purchases.')
+          return
+        }
+        if (!response.ok) throw new Error('Purchase list failed')
+
+        const rows = await response.json()
+        if (!controller.signal.aborted) setPurchases(rows)
+      } catch {
+        if (!controller.signal.aborted) setError('Could not load your purchases.')
+      }
+    }
+
+    load()
+    return () => controller.abort()
+  }, [accessToken, offset, loadAttempt])
+
+  function openPage(nextOffset) {
+    setError('')
+    setPurchases(null)
+    setOffset(nextOffset)
+  }
+
+  function retry() {
+    setError('')
+    setLoadAttempt((previous) => previous + 1)
+  }
+
+  return (
+    <section className="mt-9 border-t border-stone-300 pt-7" aria-labelledby="purchases-heading">
+      <h3 id="purchases-heading" className="text-xl font-medium">Purchase history</h3>
+      {error && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+          <p role="alert" className="text-red-800">{error}</p>
+          <button type="button" onClick={retry} className="underline underline-offset-4">Retry</button>
+        </div>
+      )}
+      {!error && purchases === null && (
+        <p role="status" className="mt-4 text-sm text-stone-700">Loading purchases…</p>
+      )}
+      {purchases?.length === 0 && (
+        <p className="mt-4 text-sm text-stone-700">
+          {offset === 0 ? 'No purchases yet.' : 'No purchases on this page.'}
+        </p>
+      )}
+      {purchases?.length > 0 && (
+        <ul className="mt-3 divide-y divide-stone-300">
+          {purchases.slice(0, PAGE_SIZE).map((purchase) => (
+            <PurchaseRow key={purchase.id} purchase={purchase} />
+          ))}
+        </ul>
+      )}
+      {(offset > 0 || purchases?.length > PAGE_SIZE) && (
+        <nav aria-label="Purchase history pages" className="mt-3 flex gap-5 text-sm">
+          <button
+            type="button"
+            onClick={() => openPage(offset - PAGE_SIZE)}
+            disabled={offset === 0}
+            className="underline underline-offset-4 disabled:opacity-50"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            onClick={() => openPage(offset + PAGE_SIZE)}
+            disabled={!(purchases?.length > PAGE_SIZE)}
+            className="underline underline-offset-4 disabled:opacity-50"
+          >
+            Next
+          </button>
+        </nav>
+      )}
+    </section>
+  )
+}

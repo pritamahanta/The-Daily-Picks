@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import StoresPanel from '../stores/StoresPanel.jsx'
 import AccountForm from './AccountForm.jsx'
 
@@ -35,6 +36,7 @@ export default function AccountPanel() {
           >
             Sign out
           </button>
+          <PurchasesPanel accessToken={session.accessToken} />
           <StoresPanel accessToken={session.accessToken} />
         </>
       ) : (
