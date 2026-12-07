@@ -62,3 +62,15 @@ docker run --rm --env-file ~/daily-picks-beta.env -p 127.0.0.1:8000:8000 the-dai
 ```
 
 Open http://127.0.0.1:8000. On a container host, use the same image as a web service, expose it over HTTPS, and set the health check path to `/api/ready`. The container listens on `PORT` when provided and defaults to port 8000.
+
+## Deploy the beta on Render
+
+The `render.yaml` Blueprint creates one Docker web service on Render's Free plan in Singapore. Use a separate hosted PostgreSQL database.
+
+1. Create a database for this beta. Put its direct, TLS-enabled connection string in the private environment file as `DATABASE_URL`. Build the image and run the migration command from the container section above against that database.
+2. Commit and push `render.yaml` and the application changes. In the [Render Dashboard](https://dashboard.render.com/), create a **Blueprint**, connect this repository, and supply the hosted `DATABASE_URL` when prompted. Render generates `AUTH_SECRET`.
+3. After deployment, open the service's HTTPS URL. Check `/api/ready` for `{"status":"ok"}`, then create a test account and sign in.
+
+For later releases, run migrations from the version being deployed before selecting **Manual Deploy → Deploy latest commit** on the Render service. Automatic code deploys are disabled so you can control this order. See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and [manual deployment docs](https://render.com/docs/deploys#manual-deploys).
+
+Render's Free web service sleeps after inactivity, so the first request can be slow. Configure live receipt forwarding separately by adding `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` in the service environment when the Postmark inbound domain and webhook are ready. See [Render Free service limits](https://render.com/docs/free).
