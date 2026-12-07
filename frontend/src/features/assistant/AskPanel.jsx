@@ -102,7 +102,7 @@ export default function AskPanel({ accessToken }) {
           placeholder={turns.length ? 'Ask a follow-up' : 'What’s the latest update on my hoodie order?'}
         />
         <p id="order-question-details" className="text-sm text-stone-700">
-          OpenAI uses your question, recent replies, and relevant saved order details to generate the answer.
+          The configured AI provider receives your question, recent replies, and relevant saved order details.
         </p>
         <div className="flex flex-wrap items-center gap-4">
           <button

@@ -77,7 +77,9 @@ Render's Free web service sleeps after inactivity, so the first request can be s
 
 ## Order assistant
 
-Install the updated backend requirements. Set `OPENAI_API_KEY` in the backend environment and restart it. The assistant uses `gpt-5.4-mini` by default. You can set `OPENAI_MODEL` to a model available to your API project that supports Responses API function calling.
+Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).
+
+To use the original OpenAI integration, explicitly set `ASSISTANT_PROVIDER=openai` and provide `OPENAI_API_KEY`. The model defaults to `gpt-5.4-mini` for that provider. The app sends each question to the selected provider only.
 
 Sign in to the app, open **Ask**, and enter a question about a saved order. For API testing in `/docs`, sign in through `POST /api/auth/login`, then use **Authorize** to provide the returned access token. Try `POST /api/assistant/ask` with an order number you have saved.
 

@@ -31,6 +31,12 @@ class AssistantRunError(Exception):
     pass
 
 
+def question_input(question: str, previous_turns: list[dict[str, str]] | None) -> str:
+    if previous_turns:
+        return json.dumps({"previous_turns": previous_turns, "question": question})
+    return question
+
+
 def answer_order_question(
     client: OpenAI,
     model: str,
@@ -39,10 +45,7 @@ def answer_order_question(
     *,
     previous_turns: list[dict[str, str]] | None = None,
 ) -> str:
-    content = question
-    if previous_turns:
-        content = json.dumps({"previous_turns": previous_turns, "question": question})
-    history = [{"role": "user", "content": content}]
+    history = [{"role": "user", "content": question_input(question, previous_turns)}]
 
     for step in range(MAX_TOOL_CALLS + 1):
         result = client.responses.create(

@@ -8,6 +8,7 @@ from openai import APIError, APIStatusError, APITimeoutError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, answer_order_question
+from app.assistant.groq_agent import answer_groq_question
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -15,9 +16,9 @@ router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 logger = logging.getLogger(__name__)
 
 
-def provider_error_message(status_code: int, code: str) -> str:
+def provider_error_message(provider: str, status_code: int, code: str) -> str:
     if code == "credit_balance_exhausted":
-        return "The OpenAI API credit balance is exhausted. Check API billing to restore access."
+        return f"The {provider} API credit balance is exhausted. Check API billing to restore access."
     if code in {
         "insufficient_quota",
         "organization_usage_limit_exceeded",
@@ -25,15 +26,15 @@ def provider_error_message(status_code: int, code: str) -> str:
         "project_spend_limit_exceeded",
         "api_key_spend_limit_exceeded",
     }:
-        return "The OpenAI API quota or spend limit was reached. Check billing and usage limits."
+        return f"The {provider} API quota or spend limit was reached. Check billing and usage limits."
     if status_code == 401:
-        return "OpenAI rejected the API credentials. Check the server's API key."
+        return f"{provider} rejected the API credentials. Check the server's API key."
     if code == "model_not_found":
-        return "The OpenAI project cannot access the configured model. Check its model access."
+        return f"The {provider} project cannot access the configured model. Check its model access."
     if status_code == 403:
-        return "OpenAI denied the request. Check the API project permissions."
+        return f"{provider} denied the request. Check the API project permissions."
     if status_code == 429:
-        return "OpenAI is rate-limiting the order assistant. Wait briefly and try again."
+        return f"{provider} is rate-limiting the order assistant. Wait briefly and try again."
     return "The order assistant could not finish this lookup. Check the backend log."
 
 
@@ -67,14 +68,31 @@ def ask_assistant(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> OrderAnswer:
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(status_code=503, detail="The order assistant is not configured.")
+    configured_provider = os.getenv("ASSISTANT_PROVIDER", "groq").strip().lower()
+    if configured_provider == "groq":
+        provider = "Groq"
+        key_name = "GROQ_API_KEY"
+        model = os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b"
+        base_url = "https://api.groq.com/openai/v1"
+        run_agent = answer_groq_question
+    elif configured_provider == "openai":
+        provider = "OpenAI"
+        key_name = "OPENAI_API_KEY"
+        model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5.4-mini"
+        base_url = None
+        run_agent = answer_order_question
+    else:
+        logger.warning("Order assistant has an invalid ASSISTANT_PROVIDER setting")
+        raise HTTPException(status_code=503, detail="The order assistant provider is not configured.")
 
-    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5.4-mini"
+    api_key = os.getenv(key_name, "").strip()
+    if not api_key:
+        logger.warning("Order assistant is missing %s", key_name)
+        raise HTTPException(status_code=503, detail=f"The order assistant needs {key_name}.")
+
     try:
-        with OpenAI(api_key=api_key, timeout=12.0, max_retries=0) as client:
-            answer = answer_order_question(
+        with OpenAI(api_key=api_key, base_url=base_url, timeout=12.0, max_retries=0) as client:
+            answer = run_agent(
                 client,
                 model,
                 current_user.id,
@@ -84,13 +102,16 @@ def ask_assistant(
     except APIStatusError as error:
         code = error.code if isinstance(error.code, str) else ""
         safe_code = code if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) else "unknown"
-        logger.warning("Order assistant provider error status=%s code=%s", error.status_code, safe_code)
+        logger.warning(
+            "Order assistant provider error provider=%s status=%s code=%s",
+            provider, error.status_code, safe_code,
+        )
         raise HTTPException(
-            status_code=502, detail=provider_error_message(error.status_code, safe_code)
+            status_code=502, detail=provider_error_message(provider, error.status_code, safe_code)
         ) from None
     except APITimeoutError:
         logger.warning("Order assistant provider timeout")
-        raise HTTPException(status_code=504, detail="OpenAI took too long to respond. Try again.") from None
+        raise HTTPException(status_code=504, detail=f"{provider} took too long to respond. Try again.") from None
     except APIError as error:
         logger.warning("Order assistant provider failure kind=%s", type(error).__name__)
         raise HTTPException(
