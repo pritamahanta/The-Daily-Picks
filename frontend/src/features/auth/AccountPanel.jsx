@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react'
+import AccountForm from './AccountForm.jsx'
+
+export default function AccountPanel() {
+  const [session, setSession] = useState(null)
+  const [signInMessage, setSignInMessage] = useState('')
+
+  useEffect(() => {
+    if (!session) return
+
+    const timeout = window.setTimeout(() => {
+      setSession(null)
+      setSignInMessage('Your session expired. Sign in again.')
+    }, Math.max(0, session.expiresAt - Date.now()))
+
+    return () => window.clearTimeout(timeout)
+  }, [session])
+
+  function signOut() {
+    setSession(null)
+    setSignInMessage('')
+  }
+
+  return (
+    <section className="w-full max-w-md lg:mx-auto" aria-labelledby="account-heading">
+      {session ? (
+        <>
+          <h2 id="account-heading" className="text-2xl font-medium">Your account</h2>
+          <p className="mt-4 break-all text-sm text-stone-700">{session.user.email}</p>
+          <button
+            type="button"
+            onClick={signOut}
+            className="mt-7 border border-stone-400 px-5 py-3 text-sm font-medium hover:border-stone-950"
+          >
+            Sign out
+          </button>
+        </>
+      ) : (
+        <AccountForm initialError={signInMessage} onSignIn={setSession} />
+      )}
+    </section>
+  )
+}
