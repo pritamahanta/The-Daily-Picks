@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -25,7 +25,7 @@ class ReceiptSummary(BaseModel):
     id: UUID
     sender_email: str
     subject: str
-    status: Literal["received", "needs_review", "imported"]
+    status: Literal["received", "needs_review", "imported", "archived"]
     received_at: datetime
 
 
@@ -102,6 +102,30 @@ def lock_owned_receipt(session: Session, receipt_id: UUID, user_id: UUID) -> Rec
     return receipt
 
 
+class ReceiptArchiveRequest(BaseModel):
+    archived: StrictBool
+
+
+@router.patch("/imports/{receipt_id}/archive", status_code=status.HTTP_204_NO_CONTENT)
+def set_receipt_archive(
+    receipt_id: UUID,
+    payload: ReceiptArchiveRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> None:
+    with Session(get_engine()) as session, session.begin():
+        receipt = lock_owned_receipt(session, receipt_id, current_user.id)
+        if receipt.status == "imported":
+            raise HTTPException(status_code=409, detail="This receipt has already been imported.")
+
+        if payload.archived:
+            receipt.status = "archived"
+        elif receipt.status == "archived":
+            receipt.status = "received" if receipt.draft_data is None else "needs_review"
+
+    response.headers["Cache-Control"] = "no-store"
+
+
 @router.post("/imports/{receipt_id}/extract")
 def extract_receipt_draft(
     receipt_id: UUID,
@@ -112,6 +136,9 @@ def extract_receipt_draft(
         receipt = lock_owned_receipt(session, receipt_id, current_user.id)
         if receipt.status == "imported":
             raise HTTPException(status_code=409, detail="This receipt has already been imported")
+
+        if receipt.status == "archived":
+            raise HTTPException(status_code=409, detail="Restore this receipt to review it.")
 
         body_text = receipt.body_text
         if receipt.draft_data is None:
@@ -207,6 +234,9 @@ def approve_receipt(
                 raise HTTPException(status_code=409, detail="The imported purchase is unavailable")
             response.status_code = status.HTTP_200_OK
             return PurchaseResponse.model_validate(purchase)
+
+        if receipt.status == "archived":
+            raise HTTPException(status_code=409, detail="Restore this receipt before importing it.")
 
         if receipt.status != "needs_review":
             raise HTTPException(status_code=409, detail="Extract the receipt for review before approving")

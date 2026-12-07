@@ -41,3 +41,14 @@ export function approveReceipt(accessToken, receiptId, purchase) {
     body: JSON.stringify(purchase),
   })
 }
+
+export function setReceiptArchived(accessToken, receiptId, archived) {
+  return fetch(`${apiOrigin}/api/receipts/imports/${receiptId}/archive`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ archived }),
+  })
+}

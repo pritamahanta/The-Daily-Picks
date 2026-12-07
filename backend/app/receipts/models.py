@@ -25,7 +25,7 @@ class ReceiptImport(Base):
             "user_id", "provider_message_id", name="uq_receipt_imports_user_message"
         ),
         CheckConstraint(
-            "status IN ('received', 'needs_review', 'imported')",
+            "status IN ('received', 'needs_review', 'imported', 'archived')",
             name="ck_receipt_imports_status",
         ),
         Index("ix_receipt_imports_purchase_id", "purchase_id"),

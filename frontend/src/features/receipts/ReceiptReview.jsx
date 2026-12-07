@@ -17,7 +17,10 @@ export default function ReceiptReview({ accessToken, receiptId, onCancel, onImpo
           return
         }
         if (response.status === 409) {
-          setResult({ error: 'This receipt has already been imported.' })
+          const { detail } = await response.json()
+          if (!controller.signal.aborted) {
+            setResult({ error: typeof detail === 'string' ? detail : 'Could not review this receipt.' })
+          }
           return
         }
         if (!response.ok) throw new Error('Receipt extraction failed')

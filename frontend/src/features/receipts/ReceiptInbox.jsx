@@ -1,26 +1,28 @@
 import { useEffect, useState } from 'react'
 import ForwardingAddress from './ForwardingAddress.jsx'
 import ReceiptReview from './ReceiptReview.jsx'
-import { listReceipts } from './receiptsApi.js'
+import { listReceipts, setReceiptArchived } from './receiptsApi.js'
 
 const PAGE_SIZE = 10
 const statusLabels = {
   received: 'Received',
   needs_review: 'Needs review',
   imported: 'Imported',
+  archived: 'Archived',
 }
 const receivedAtFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium',
   timeStyle: 'short',
 })
 
-function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
+function ReceiptList({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onArchiveChanged }) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   const [reviewId, setReviewId] = useState(null)
-  const [importMessage, setImportMessage] = useState('')
-  const requestKey = `${offset}:${attempt}`
+  const [notice, setNotice] = useState(null)
+  const [savingReceiptId, setSavingReceiptId] = useState(null)
+  const requestKey = `${offset}:${attempt}:${refreshKey}`
   const current = result?.requestKey === requestKey ? result : null
   const rows = current?.rows
 
@@ -56,6 +58,7 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
   }, [accessToken, offset, pendingOnly, requestKey])
 
   function refresh() {
+    setNotice(null)
     setOffset(0)
     setAttempt((previous) => previous + 1)
   }
@@ -65,14 +68,52 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
     setAttempt((previous) => previous + 1)
   }
 
+  function moveOffEmptyPendingPage() {
+    if (pendingOnly && offset > 0 && rows.length === 1) setOffset(offset - PAGE_SIZE)
+  }
+
+  async function changeArchive(receipt) {
+    const archived = receipt.status !== 'archived'
+    setNotice(null)
+    setSavingReceiptId(receipt.id)
+    try {
+      const response = await setReceiptArchived(accessToken, receipt.id, archived)
+      if (response.status === 401) {
+        setNotice({ error: 'Sign in again to change this receipt.' })
+        return
+      }
+      if (response.status === 409) {
+        setNotice({ error: 'This receipt has already been imported. Refresh the inbox.' })
+        return
+      }
+      if (!response.ok) throw new Error('Receipt archive request failed')
+
+      setNotice({ message: archived ? 'Receipt archived.' : 'Receipt returned to review.' })
+      if (archived) moveOffEmptyPendingPage()
+      onArchiveChanged()
+    } catch {
+      setNotice({ error: 'Could not confirm the change. Refresh the inbox and try again.' })
+    } finally {
+      setSavingReceiptId(null)
+    }
+  }
+
   const emptyMessage = pendingOnly ? 'No receipts waiting for review.' : 'No receipts received yet.'
 
   return (
     <div className="mt-4 text-sm">
       {!reviewId && (
-        <button type="button" className="underline underline-offset-4" onClick={refresh}>Refresh inbox</button>
+        <button
+          type="button"
+          className="underline underline-offset-4 disabled:opacity-50"
+          disabled={savingReceiptId !== null}
+          onClick={refresh}
+        >
+          Refresh inbox
+        </button>
       )}
-      {importMessage && <p role="status" className="mt-3 text-stone-700">{importMessage}</p>}
+      {notice?.message && <p role="status" className="mt-3 text-stone-700">{notice.message}</p>}
+      {notice?.error && <p role="alert" className="mt-3 text-red-800">{notice.error}</p>}
       {!current && <p role="status" className="mt-3 text-stone-700">Loading receipts…</p>}
       {current?.error && <p role="alert" className="mt-3 text-red-800">{current.error}</p>}
       {rows?.length === 0 && (
@@ -91,16 +132,30 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
                 <span>{statusLabels[receipt.status]}</span>
               </div>
               {!reviewId && receipt.status !== 'imported' && (
-                <button
-                  type="button"
-                  className="underline underline-offset-4"
-                  onClick={() => {
-                    setImportMessage('')
-                    setReviewId(receipt.id)
-                  }}
-                >
-                  Review receipt
-                </button>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {receipt.status !== 'archived' && (
+                    <button
+                      type="button"
+                      className="underline underline-offset-4 disabled:opacity-50"
+                      disabled={savingReceiptId !== null}
+                      onClick={() => {
+                        setNotice(null)
+                        setReviewId(receipt.id)
+                      }}
+                    >
+                      Review receipt
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="underline underline-offset-4 disabled:opacity-50"
+                    disabled={savingReceiptId !== null}
+                    onClick={() => changeArchive(receipt)}
+                  >
+                    {savingReceiptId === receipt.id && 'Saving…'}
+                    {savingReceiptId !== receipt.id && (receipt.status === 'archived' ? 'Restore' : 'Archive')}
+                  </button>
+                </div>
               )}
               {reviewId === receipt.id && (
                 <ReceiptReview
@@ -108,10 +163,12 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
                   receiptId={receipt.id}
                   onCancel={closeReview}
                   onImported={(status) => {
-                    setImportMessage(status === 200
-                      ? 'Receipt linked to an existing purchase.'
-                      : 'Receipt imported into purchase history.')
-                    if (pendingOnly && offset > 0 && rows.length === 1) setOffset(offset - PAGE_SIZE)
+                    setNotice({
+                      message: status === 200
+                        ? 'Receipt linked to an existing purchase.'
+                        : 'Receipt imported into purchase history.',
+                    })
+                    moveOffEmptyPendingPage()
                     closeReview()
                     onPurchaseImported()
                   }}
@@ -126,7 +183,7 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
           <button
             type="button"
             onClick={() => setOffset(offset - PAGE_SIZE)}
-            disabled={offset === 0}
+            disabled={offset === 0 || savingReceiptId !== null}
             className="underline underline-offset-4 disabled:opacity-50"
           >
             Previous
@@ -134,7 +191,7 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
           <button
             type="button"
             onClick={() => setOffset(offset + PAGE_SIZE)}
-            disabled={!(rows?.length > PAGE_SIZE)}
+            disabled={!(rows?.length > PAGE_SIZE) || savingReceiptId !== null}
             className="underline underline-offset-4 disabled:opacity-50"
           >
             Next
@@ -145,7 +202,7 @@ function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
   )
 }
 
-export default function ReceiptInbox({ accessToken, pendingOnly, onPurchaseImported }) {
+export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onPurchaseImported, onArchiveChanged }) {
   return (
     <>
       <ForwardingAddress accessToken={accessToken} />
@@ -169,7 +226,9 @@ export default function ReceiptInbox({ accessToken, pendingOnly, onPurchaseImpor
         key={pendingOnly ? 'pending' : 'all'}
         accessToken={accessToken}
         pendingOnly={pendingOnly}
+        refreshKey={refreshKey}
         onPurchaseImported={onPurchaseImported}
+        onArchiveChanged={onArchiveChanged}
       />
     </>
   )

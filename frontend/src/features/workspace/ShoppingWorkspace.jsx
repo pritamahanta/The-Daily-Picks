@@ -27,7 +27,9 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   const page = pages.find(({ href }) => href === path) ?? pages[0]
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
+  const [receiptVersion, setReceiptVersion] = useState(0)
   const { accessToken, user } = session
+  const receiptRefreshKey = `${purchaseVersion}:${receiptVersion}`
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -70,7 +72,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           <>
             <p className="break-all text-sm text-stone-700">{user.email}</p>
             <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
-            <ReceiptReviewSummary accessToken={accessToken} refreshKey={purchaseVersion} />
+            <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
           </>
         )}
         {page.href === '#/purchases' && (
@@ -83,8 +85,10 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         {page.href === '#/receipts' && (
           <ReceiptInbox
             accessToken={accessToken}
+            refreshKey={receiptRefreshKey}
             pendingOnly={new URLSearchParams(query).get('view') === 'pending'}
             onPurchaseImported={purchaseChanged}
+            onArchiveChanged={() => setReceiptVersion((version) => version + 1)}
           />
         )}
         {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
