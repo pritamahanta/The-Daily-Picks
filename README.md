@@ -140,4 +140,4 @@ In **Gmail receipt access**, click **Check connection** to see the latest backgr
 
 ## Preview Gmail shipment updates
 
-After granting receipt access, authorize with an app access token in Swagger and call **POST /api/gmail/preview-shipment-updates**. It checks up to 20 recent shipment notices from the last 30 days and returns suggestions only when the sender display name and order number match exactly one saved purchase. Verify each suggestion against the original email before updating tracking. Previewing makes no changes to purchases or shipments.
+After granting receipt access, open **Receipt inbox → Gmail receipt access** and click **Check shipment emails**. The app checks up to 20 recent shipment notices from the last 30 days and returns suggestions only when the sender display name and order number match exactly one saved purchase. Verify the original email, then use **View shipments** on the match to add or edit a shipment. Previewing makes no changes to purchases or shipments.

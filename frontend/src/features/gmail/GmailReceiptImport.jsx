@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import GmailConnectionControls from './GmailConnectionControls.jsx'
+import GmailShipmentPreview from './GmailShipmentPreview.jsx'
 import { gmailRequest } from './gmailApi.js'
 
 export default function GmailReceiptImport({ accessToken, onInboxChanged }) {
@@ -58,6 +59,7 @@ export default function GmailReceiptImport({ accessToken, onInboxChanged }) {
           {result.skipped > 0 && ` ${result.skipped} could not be imported.`}
         </p>
       )}
+      {connection?.configured && connection.can_import && <GmailShipmentPreview accessToken={accessToken} />}
     </div>
   )
 }
