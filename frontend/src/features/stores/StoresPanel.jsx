@@ -73,8 +73,7 @@ export default function StoresPanel({ accessToken }) {
   }
 
   return (
-    <section className="mt-9 border-t border-stone-300 pt-7" aria-labelledby="stores-heading">
-      <h3 id="stores-heading" className="text-xl font-medium">My Stores</h3>
+    <div>
       {loadError ? (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
           <p role="alert" className="text-red-800">{loadError}</p>
@@ -130,6 +129,6 @@ export default function StoresPanel({ accessToken }) {
           </form>
         </>
       )}
-    </section>
+    </div>
   )
 }

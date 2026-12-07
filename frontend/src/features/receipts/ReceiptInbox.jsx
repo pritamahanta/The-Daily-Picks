@@ -142,16 +142,10 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
 }
 
 export default function ReceiptInbox({ accessToken, onPurchaseImported }) {
-  const [hasOpened, setHasOpened] = useState(false)
   return (
-    <details className="mt-9 border-t border-stone-300 pt-7" onToggle={(event) => { if (event.currentTarget.open) setHasOpened(true) }}>
-      <summary className="w-fit cursor-pointer text-xl font-medium">Receipt inbox</summary>
-      {hasOpened && (
-        <>
-          <ForwardingAddress accessToken={accessToken} />
-          <ReceiptList accessToken={accessToken} onPurchaseImported={onPurchaseImported} />
-        </>
-      )}
-    </details>
+    <>
+      <ForwardingAddress accessToken={accessToken} />
+      <ReceiptList accessToken={accessToken} onPurchaseImported={onPurchaseImported} />
+    </>
   )
 }

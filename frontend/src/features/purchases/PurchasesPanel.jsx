@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { formatDate } from '../../formatDate.js'
 import PurchaseRefunds from '../refunds/PurchaseRefunds.jsx'
 import PurchaseShipments from '../shipments/PurchaseShipments.jsx'
-import MonthlySpending from './MonthlySpending.jsx'
 import { formatTotal } from '../../money.js'
 import PurchaseForm from './PurchaseForm.jsx'
 import { listPurchases } from './purchasesApi.js'
@@ -48,12 +47,11 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
   )
 }
 
-export default function PurchasesPanel({ accessToken, refreshKey }) {
+export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChanged }) {
   const [offset, setOffset] = useState(0)
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [spendingVersion, setSpendingVersion] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [savedMessage, setSavedMessage] = useState('')
 
@@ -103,13 +101,13 @@ export default function PurchasesPanel({ accessToken, refreshKey }) {
     setFormOpen(false)
     setSavedMessage('Purchase saved.')
     openPage(0)
-    setLoadAttempt((previous) => previous + 1)
+    onPurchaseChanged()
   }
 
   return (
-    <section className="mt-9 border-t border-stone-300 pt-7" aria-labelledby="purchases-heading">
+    <section aria-labelledby="purchases-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h3 id="purchases-heading" className="text-xl font-medium">Purchase history</h3>
+        <h2 id="purchases-heading" className="text-lg font-medium">Purchase history</h2>
         {!formOpen && (
           <button
             type="button"
@@ -130,7 +128,6 @@ export default function PurchasesPanel({ accessToken, refreshKey }) {
           onSaved={purchaseSaved}
         />
       )}
-      <MonthlySpending accessToken={accessToken} refreshKey={`${loadAttempt}:${spendingVersion}:${refreshKey}`} />
       {savedMessage && <p role="status" className="mt-4 text-sm text-stone-700">{savedMessage}</p>}
       {error && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
@@ -153,7 +150,7 @@ export default function PurchasesPanel({ accessToken, refreshKey }) {
               key={purchase.id}
               purchase={purchase}
               accessToken={accessToken}
-              onSpendingChanged={() => setSpendingVersion((version) => version + 1)}
+              onSpendingChanged={onPurchaseChanged}
             />
           ))}
         </ul>

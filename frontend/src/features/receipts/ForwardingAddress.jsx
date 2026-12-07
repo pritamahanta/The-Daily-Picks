@@ -45,7 +45,7 @@ export default function ForwardingAddress({ accessToken }) {
 
   return (
     <section className="mt-4 min-w-0 border border-stone-300 p-4 text-sm" aria-labelledby="forwarding-heading">
-      <h3 id="forwarding-heading" className="font-medium">Receipt forwarding address</h3>
+      <h2 id="forwarding-heading" className="font-medium">Receipt forwarding address</h2>
       {address ? (
         <div className="mt-3 space-y-2">
           <input

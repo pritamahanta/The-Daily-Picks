@@ -47,7 +47,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
   return (
     <section className="mt-5 min-w-0 border border-stone-300 bg-[#f1eee7] p-4" aria-labelledby="spending-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h4 id="spending-heading" className="text-sm font-semibold">Monthly spending</h4>
+        <h2 id="spending-heading" className="text-sm font-semibold">Monthly spending</h2>
         <input
           aria-label="Spending month"
           type="month"

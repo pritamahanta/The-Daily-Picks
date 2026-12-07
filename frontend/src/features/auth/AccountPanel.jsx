@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react'
-import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
-import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
-import StoresPanel from '../stores/StoresPanel.jsx'
+import ShoppingWorkspace from '../workspace/ShoppingWorkspace.jsx'
 import AccountForm from './AccountForm.jsx'
 
 export default function AccountPanel() {
   const [session, setSession] = useState(null)
   const [signInMessage, setSignInMessage] = useState('')
-  const [receiptImportVersion, setReceiptImportVersion] = useState(0)
 
   useEffect(() => {
     if (!session) return
@@ -25,29 +22,22 @@ export default function AccountPanel() {
     setSignInMessage('')
   }
 
+  if (session) return <ShoppingWorkspace session={session} onSignOut={signOut} />
+
   return (
-    <section className="w-full max-w-md lg:mx-auto" aria-labelledby="account-heading">
-      {session ? (
-        <>
-          <h2 id="account-heading" className="text-2xl font-medium">Your account</h2>
-          <p className="mt-4 break-all text-sm text-stone-700">{session.user.email}</p>
-          <button
-            type="button"
-            onClick={signOut}
-            className="mt-7 border border-stone-400 px-5 py-3 text-sm font-medium hover:border-stone-950"
-          >
-            Sign out
-          </button>
-          <PurchasesPanel accessToken={session.accessToken} refreshKey={receiptImportVersion} />
-          <ReceiptInbox
-            accessToken={session.accessToken}
-            onPurchaseImported={() => setReceiptImportVersion((version) => version + 1)}
-          />
-          <StoresPanel accessToken={session.accessToken} />
-        </>
-      ) : (
+    <main className="grid flex-1 gap-10 py-10 sm:py-16 lg:grid-cols-[1.2fr_1fr] lg:items-center lg:gap-16">
+      <section className="flex min-h-56 flex-col justify-end bg-[#e9e5dc] p-7 sm:p-12 lg:min-h-112">
+        <h1 className="font-serif text-6xl leading-[0.9] tracking-[-0.065em] sm:text-8xl">
+          Style &amp; care
+        </h1>
+        <p className="mt-5 max-w-xs text-sm leading-relaxed text-stone-700">
+          Keep track of what you buy and find what to try next.
+        </p>
+      </section>
+
+      <section className="w-full max-w-md lg:mx-auto" aria-labelledby="account-heading">
         <AccountForm initialError={signInMessage} onSignIn={setSession} />
-      )}
-    </section>
+      </section>
+    </main>
   )
 }
