@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import SendWithGmail from '../gmail/SendWithGmail.jsx'
 
-export default function SupportEmailDraft({ draft }) {
+export default function SupportEmailDraft({ accessToken, draft }) {
   const [subject, setSubject] = useState(draft.subject)
   const [body, setBody] = useState(draft.body)
   const [copyMessage, setCopyMessage] = useState('')
+  const [gmailOpened, setGmailOpened] = useState(false)
+  const [draftLocked, setDraftLocked] = useState(false)
 
   async function copyDraft() {
     try {
@@ -22,6 +25,7 @@ export default function SupportEmailDraft({ draft }) {
         <input
           className="account-input min-w-0"
           value={subject}
+          readOnly={draftLocked}
           onChange={(event) => {
             setSubject(event.target.value)
             setCopyMessage('')
@@ -34,6 +38,7 @@ export default function SupportEmailDraft({ draft }) {
           rows={7}
           className="account-input min-w-0 resize-y py-3"
           value={body}
+          readOnly={draftLocked}
           onChange={(event) => {
             setBody(event.target.value)
             setCopyMessage('')
@@ -49,6 +54,14 @@ export default function SupportEmailDraft({ draft }) {
         Copy draft
       </button>
       {copyMessage && <p role="status" className="text-sm text-stone-700">{copyMessage}</p>}
+      <details onToggle={(event) => {
+        if (event.currentTarget.open) setGmailOpened(true)
+      }}>
+        <summary className="w-fit cursor-pointer text-sm font-medium">Send via Gmail</summary>
+        {gmailOpened && (
+          <SendWithGmail accessToken={accessToken} subject={subject} body={body} onDraftLock={setDraftLocked} />
+        )}
+      </details>
     </section>
   )
 }

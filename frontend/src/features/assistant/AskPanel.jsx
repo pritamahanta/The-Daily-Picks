@@ -83,7 +83,7 @@ export default function AskPanel({ accessToken }) {
                 <p className="whitespace-pre-wrap wrap-anywhere border border-stone-300 bg-[#f1eee7] p-4 text-sm leading-relaxed sm:p-5">
                   {answer}
                 </p>
-                {draft && <SupportEmailDraft draft={draft} />}
+                {draft && <SupportEmailDraft accessToken={accessToken} draft={draft} />}
               </li>
             ))}
           </ol>
