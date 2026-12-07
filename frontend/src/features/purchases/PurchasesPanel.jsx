@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { formatDate } from '../../formatDate.js'
+import PurchaseRefunds from '../refunds/PurchaseRefunds.jsx'
 import PurchaseShipments from '../shipments/PurchaseShipments.jsx'
 import MonthlySpending from './MonthlySpending.jsx'
 import { formatTotal } from './formatTotal.js'
@@ -37,6 +38,7 @@ function PurchaseRow({ purchase, accessToken }) {
         </details>
       )}
       <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} />
+      <PurchaseRefunds purchaseId={purchase.id} accessToken={accessToken} currency={purchase.currency} />
     </li>
   )
 }
