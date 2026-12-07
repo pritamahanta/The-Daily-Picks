@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
+from app.assistant.imported_orders import ImportedOrderLookup, lookup_imported_order
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -59,6 +60,17 @@ class OrderQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: QuestionText
     previous_turns: list[OrderExchange] = Field(default_factory=list, max_length=4)
+
+
+@router.post("/lookup-imported-order", response_model_exclude_none=True)
+def lookup_imported(
+    payload: ImportedOrderLookup,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> OrderAnswer:
+    answer = lookup_imported_order(current_user.id, payload)
+    response.headers["Cache-Control"] = "no-store"
+    return answer
 
 
 @router.post("/ask", response_model_exclude_none=True)

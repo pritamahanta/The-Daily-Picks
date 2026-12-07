@@ -122,7 +122,9 @@ In an email draft on **Ask**, open **Send via Gmail**, choose **Connect Gmail**,
 To grant Gmail receipt access, open **Receipt inbox → Gmail receipt access** and click **Allow receipt access**. Use the same Google account if you connected Gmail for sending, then return to the app and click **Check connection**. This step grants read-only access. Gmail read-only access is a restricted scope for public release. See [Gmail API scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes).
 
 
-After granting access, click **Import recent receipts**. The app checks up to 20 messages matching common order-confirmation subjects from the last 30 days. It looks for receipt fields in the plain-text body, or in text extracted from the HTML body when plain text is unavailable. It puts a draft in the review queue when it finds an order number or total. Check unfamiliar formats and missing fields in Gmail before approving. The app stores the draft fields and a deduplication key, while the original email stays in Gmail. Purchases created from Gmail receipts are excluded from the AI assistant’s lookup tools.
+After granting access, click **Import recent receipts**. The app checks up to 20 messages matching common order-confirmation subjects from the last 30 days. It looks for receipt fields in the plain-text body, or in text extracted from the HTML body when plain text is unavailable. It puts a draft in the review queue when it finds an order number or total. Check unfamiliar formats and missing fields in Gmail before approving. The app stores the draft fields and a deduplication key, while the original email stays in Gmail.
+
+In **Ask**, use **Look up a Gmail-imported order** with the saved order number. If needed, enter the store name to disambiguate. This reads saved shipment updates inside the app, and can prepare an optional support email for an overdue shipment. The original receipt and lookup response stay out of AI provider requests and chat history.
 
 ## Run Gmail receipt sync
 

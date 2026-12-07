@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -100,6 +100,18 @@ def search_purchases(user_id: UUID, query: str) -> dict:
 
 
 def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
+    with Session(get_engine()) as session:
+        visible = session.scalar(select(Purchase.id).where(
+            Purchase.id == purchase_id,
+            Purchase.user_id == user_id,
+            Purchase.from_gmail.is_(False),
+        ))
+        if visible is None:
+            raise HTTPException(status_code=404, detail="Purchase not found")
+        return shipment_summary(session, purchase_id)
+
+
+def shipment_summary(session: Session, purchase_id: UUID) -> dict:
     statement = (
         select(
             Shipment.status,
@@ -112,15 +124,7 @@ def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
         .order_by(Shipment.created_at.desc(), Shipment.id.desc())
         .limit(SHIPMENT_LIMIT + 1)
     )
-    with Session(get_engine()) as session:
-        visible = session.scalar(select(Purchase.id).where(
-            Purchase.id == purchase_id,
-            Purchase.user_id == user_id,
-            Purchase.from_gmail.is_(False),
-        ))
-        if visible is None:
-            raise HTTPException(status_code=404, detail="Purchase not found")
-        rows = session.execute(statement).mappings().all()
+    rows = session.execute(statement).mappings().all()
 
     today = datetime.now(DELIVERY_TIMEZONE).date()
     return {
@@ -169,14 +173,18 @@ def draft_delivery_email(user_id: UUID, purchase_id: UUID) -> dict | DeliveryEma
     if record is None:
         return {"error": "No overdue shipment with a saved order number was found for this purchase."}
 
-    store_name = " ".join(record.store_name.split())
-    order_number = " ".join(record.order_number.split())
+    return format_delivery_email(record.store_name, record.order_number, record.expected_on)
+
+
+def format_delivery_email(store_name: str, order_number: str, expected_on: date) -> DeliveryEmailDraft:
+    store_name = " ".join(store_name.split())
+    order_number = " ".join(order_number.split())
     return DeliveryEmailDraft(
         subject=f"Delivery update for order {order_number}",
         body=(
             f"Hello {store_name} support,\n\n"
             f"Could you please share an update on order {order_number}? "
-            f"A shipment was expected on {record.expected_on.isoformat()}, and that date has passed. "
+            f"A shipment was expected on {expected_on.isoformat()}, and that date has passed. "
             "Could you confirm its current status and provide an updated delivery date?\n\n"
             "Thank you."
         ),

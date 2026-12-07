@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ImportedOrderLookup from './ImportedOrderLookup.jsx'
 import SupportEmailDraft from './SupportEmailDraft.jsx'
 import { askOrderQuestion } from './assistantApi.js'
 
@@ -133,6 +134,7 @@ export default function AskPanel({ accessToken }) {
 
       {loading && <p role="status" className="mt-5 text-sm text-stone-700">Checking your orders…</p>}
       {error && <p role="alert" className="mt-5 text-sm text-red-800">{error}</p>}
+      <ImportedOrderLookup accessToken={accessToken} />
     </>
   )
 }

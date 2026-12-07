@@ -11,3 +11,15 @@ export function askOrderQuestion(accessToken, question, previousTurns, signal) {
     signal,
   })
 }
+
+export function lookupImportedOrder(accessToken, lookup, signal) {
+  return fetch(`${apiOrigin}/api/assistant/lookup-imported-order`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(lookup),
+    signal,
+  })
+}
