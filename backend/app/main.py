@@ -1,13 +1,16 @@
 import os
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import get_engine
+from app.registration import router as registration_router
 
 
 class HealthResponse(BaseModel):
@@ -15,13 +18,26 @@ class HealthResponse(BaseModel):
 
 
 app = FastAPI(title="The Daily Picks API")
+app.include_router(registration_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(
+    _request: Request, error: RequestValidationError
+) -> JSONResponse:
+    # Validation failures must not include submitted passwords or request bodies.
+    details = [
+        {key: issue[key] for key in ("type", "loc", "msg")}
+        for issue in error.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": details})
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "").strip()
 if frontend_origin:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[frontend_origin],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
     )
 
 
