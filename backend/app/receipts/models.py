@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -26,10 +27,14 @@ class ReceiptImport(Base):
             "status IN ('received', 'needs_review', 'imported')",
             name="ck_receipt_imports_status",
         ),
+        Index("ix_receipt_imports_purchase_id", "purchase_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    purchase_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("purchases.id", name="fk_receipt_imports_purchase", ondelete="SET NULL")
+    )
     provider_message_id: Mapped[str] = mapped_column(String(255))
     sender_email: Mapped[str] = mapped_column(String(254))
     subject: Mapped[str] = mapped_column(String(512), server_default="")

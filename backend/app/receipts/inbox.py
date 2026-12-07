@@ -2,13 +2,16 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
+from app.purchases.models import Purchase
+from app.purchases.schemas import CreatePurchaseRequest, PurchaseResponse
+from app.purchases.service import add_purchase
 from app.receipts.extract import ReceiptDraft, extract_receipt
 from app.receipts.models import ReceiptImport
 
@@ -62,21 +65,25 @@ class ReceiptExtraction(BaseModel):
     missing_fields: list[str]
 
 
+def lock_owned_receipt(session: Session, receipt_id: UUID, user_id: UUID) -> ReceiptImport:
+    receipt = session.scalar(
+        select(ReceiptImport)
+        .where(ReceiptImport.id == receipt_id, ReceiptImport.user_id == user_id)
+        .with_for_update()
+    )
+    if receipt is None:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+    return receipt
+
+
 @router.post("/imports/{receipt_id}/extract")
 def extract_receipt_draft(
     receipt_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> ReceiptExtraction:
-    statement = (
-        select(ReceiptImport)
-        .where(ReceiptImport.id == receipt_id, ReceiptImport.user_id == current_user.id)
-        .with_for_update()
-    )
     with Session(get_engine()) as session, session.begin():
-        receipt = session.scalar(statement)
-        if receipt is None:
-            raise HTTPException(status_code=404, detail="Receipt not found")
+        receipt = lock_owned_receipt(session, receipt_id, current_user.id)
         if receipt.status == "imported":
             raise HTTPException(status_code=409, detail="This receipt has already been imported")
 
@@ -89,3 +96,37 @@ def extract_receipt_draft(
 
     response.headers["Cache-Control"] = "no-store"
     return ReceiptExtraction(receipt_id=receipt_id, draft=draft, missing_fields=missing)
+
+
+@router.post(
+    "/imports/{receipt_id}/approve",
+    status_code=status.HTTP_201_CREATED,
+    responses={200: {"model": PurchaseResponse, "description": "Receipt already approved"}},
+)
+def approve_receipt(
+    receipt_id: UUID,
+    payload: CreatePurchaseRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> PurchaseResponse:
+    response.headers["Cache-Control"] = "no-store"
+    with Session(get_engine()) as session, session.begin():
+        receipt = lock_owned_receipt(session, receipt_id, current_user.id)
+        if receipt.status == "imported":
+            purchase = session.scalar(
+                select(Purchase)
+                .where(Purchase.id == receipt.purchase_id, Purchase.user_id == current_user.id)
+                .options(selectinload(Purchase.items))
+            )
+            if purchase is None:
+                raise HTTPException(status_code=409, detail="The imported purchase is unavailable")
+            response.status_code = status.HTTP_200_OK
+            return PurchaseResponse.model_validate(purchase)
+
+        if receipt.status != "needs_review":
+            raise HTTPException(status_code=409, detail="Extract the receipt for review before approving")
+
+        purchase = add_purchase(session, current_user.id, payload)
+        receipt.purchase_id = purchase.id
+        receipt.status = "imported"
+        return PurchaseResponse.model_validate(purchase)
