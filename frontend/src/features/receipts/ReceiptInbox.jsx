@@ -213,7 +213,13 @@ export default function ReceiptInbox({ accessToken, pendingOnly, refreshKey, onP
         if (event.currentTarget.open) setGmailOpened(true)
       }}>
         <summary className="w-fit cursor-pointer text-sm font-medium">Gmail receipt access</summary>
-        {gmailOpened && <GmailReceiptImport accessToken={accessToken} onInboxChanged={onInboxChanged} />}
+        {gmailOpened && (
+          <GmailReceiptImport
+            accessToken={accessToken}
+            onInboxChanged={onInboxChanged}
+            onSpendingChanged={onPurchaseImported}
+          />
+        )}
       </details>
       <nav aria-label="Receipt view" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 pb-3 text-sm">
         <a

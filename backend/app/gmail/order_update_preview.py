@@ -59,6 +59,7 @@ class OrderNoticePreview[Status: str](BaseModel):
     purchase_id: UUID
     store_name: str
     order_number: str
+    currency: str
     suggested_status: Status
 
 
@@ -131,7 +132,7 @@ def preview_updates[Status: str](
     results = []
     if notices:
         order_numbers = {number for _, number, _ in notices}
-        statement = select(Purchase.id, Purchase.store_name, Purchase.order_number).where(
+        statement = select(Purchase.id, Purchase.store_name, Purchase.order_number, Purchase.currency).where(
             Purchase.user_id == user_id, func.lower(Purchase.order_number).in_(order_numbers),
         )
         purchases = defaultdict(list)
@@ -147,6 +148,7 @@ def preview_updates[Status: str](
                     purchase_id=purchase.id,
                     store_name=purchase.store_name,
                     order_number=purchase.order_number,
+                    currency=purchase.currency,
                     suggested_status=status,
                 ))
 
