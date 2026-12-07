@@ -68,6 +68,8 @@ class CurrencySpending(BaseModel):
     currency: str
     # A monthly sum can exceed the JavaScript safe integer range.
     total_paid_minor: str
+    total_refunded_minor: str
+    net_spent_minor: str
     purchase_count: int
 
 

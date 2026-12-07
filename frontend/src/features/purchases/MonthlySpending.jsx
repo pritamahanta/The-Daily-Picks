@@ -77,13 +77,21 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
       {selectedResult?.totals?.length > 0 && (
         <ul className="mt-3 divide-y divide-stone-300">
           {selectedResult.totals.map((total) => (
-            <li key={total.currency} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
-              <span className="break-all text-xl font-medium tabular-nums">
-                {formatTotal(total.total_paid_minor, total.currency)}
-              </span>
-              <span className="text-xs text-stone-700">
-                {total.currency} · {total.purchase_count} {total.purchase_count === 1 ? 'purchase' : 'purchases'}
-              </span>
+            <li key={total.currency} className="py-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="break-all text-xl font-medium tabular-nums">
+                  {formatTotal(total.net_spent_minor ?? total.total_paid_minor, total.currency)}
+                </span>
+                <span className="text-xs text-stone-700">
+                  {total.currency} · {total.purchase_count} {total.purchase_count === 1 ? 'purchase' : 'purchases'}
+                </span>
+              </div>
+              {total.total_refunded_minor && total.total_refunded_minor !== '0' && (
+                <p className="mt-1 text-xs text-stone-700">
+                  Paid {formatTotal(total.total_paid_minor, total.currency)}
+                  {' · Refunded '}{formatTotal(total.total_refunded_minor, total.currency)}
+                </p>
+              )}
             </li>
           ))}
         </ul>

@@ -15,6 +15,7 @@ from app.purchases.schemas import (
     MonthlySpendingResponse,
     PurchaseResponse,
 )
+from app.refunds.models import Refund
 
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
@@ -78,18 +79,36 @@ def get_monthly_spending(
         raise HTTPException(status_code=422, detail="Enter a valid month in YYYY-MM format") from error
 
     last_day = first_day.replace(day=monthrange(first_day.year, first_day.month)[1])
-    statement = (
-        select(
-            Purchase.currency,
-            func.sum(Purchase.total_minor).label("total_paid_minor"),
-            func.count().label("purchase_count"),
-        )
+    month_purchases = (
+        select(Purchase.id, Purchase.currency, Purchase.total_minor)
         .where(
             Purchase.user_id == current_user.id,
             Purchase.purchased_on.between(first_day, last_day),
         )
-        .group_by(Purchase.currency)
-        .order_by(Purchase.currency)
+        .cte("month_purchases")
+    )
+    # Reduce refunds to one row per purchase before summing purchase totals.
+    refunds_by_purchase = (
+        select(Refund.purchase_id, func.sum(Refund.amount_minor).label("refunded_minor"))
+        .join(month_purchases, Refund.purchase_id == month_purchases.c.id)
+        .where(Refund.status == "confirmed")
+        .group_by(Refund.purchase_id)
+        .subquery()
+    )
+    paid = func.sum(month_purchases.c.total_minor)
+    refunded = func.coalesce(func.sum(refunds_by_purchase.c.refunded_minor), 0)
+    statement = (
+        select(
+            month_purchases.c.currency,
+            paid.label("total_paid_minor"),
+            refunded.label("total_refunded_minor"),
+            (paid - refunded).label("net_spent_minor"),
+            func.count().label("purchase_count"),
+        )
+        .select_from(month_purchases)
+        .outerjoin(refunds_by_purchase, refunds_by_purchase.c.purchase_id == month_purchases.c.id)
+        .group_by(month_purchases.c.currency)
+        .order_by(month_purchases.c.currency)
     )
 
     with Session(get_engine()) as session:
@@ -97,6 +116,8 @@ def get_monthly_spending(
             CurrencySpending(
                 currency=row.currency,
                 total_paid_minor=str(row.total_paid_minor),
+                total_refunded_minor=str(row.total_refunded_minor),
+                net_spent_minor=str(row.net_spent_minor),
                 purchase_count=row.purchase_count,
             )
             for row in session.execute(statement)
