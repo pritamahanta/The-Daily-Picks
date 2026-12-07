@@ -1,0 +1,41 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models import Base
+
+
+class ReceiptImport(Base):
+    __tablename__ = "receipt_imports"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "provider_message_id", name="uq_receipt_imports_user_message"
+        ),
+        CheckConstraint(
+            "status IN ('received', 'needs_review', 'imported')",
+            name="ck_receipt_imports_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider_message_id: Mapped[str] = mapped_column(String(255))
+    sender_email: Mapped[str] = mapped_column(String(254))
+    subject: Mapped[str] = mapped_column(String(512), server_default="")
+    body_text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), server_default="received")
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )

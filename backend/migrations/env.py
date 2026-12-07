@@ -1,6 +1,7 @@
 from alembic import context
 
 import app.purchases.models  # Register purchases for Alembic schema checks.
+import app.receipts.models  # Register receipt imports for Alembic schema checks.
 import app.refunds.models  # Register refunds for Alembic schema checks.
 import app.shipments.models  # Register shipments for Alembic schema checks.
 import app.stores.models  # Register saved stores for Alembic schema checks.
