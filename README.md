@@ -135,3 +135,5 @@ python -m app.gmail.sync_receipts --interval-minutes 15
 ```
 
 It checks opted-in accounts immediately and waits 15 minutes after each completed pass. Keep one worker process running alongside the web service. Imported drafts appear under **To review**. In a local terminal, stop it with **Ctrl+C**. To run a single pass, omit `--interval-minutes`.
+
+In **Gmail receipt access**, click **Check connection** to see the latest background sync result and time. Click **Refresh inbox** to load drafts added by the worker.

@@ -40,6 +40,8 @@ class GmailStatus(BaseModel):
     can_import: bool
     can_send: bool
     receipt_sync_enabled: bool
+    last_receipt_sync_at: datetime | None
+    last_receipt_sync_succeeded: bool | None
 
 
 class GmailAuthorization(BaseModel):
@@ -60,6 +62,8 @@ def connection_status(current_user: AuthenticatedUser, response: Response) -> Gm
             can_import=bool(record and record.has_scope(READ_SCOPE)),
             can_send=bool(record and record.has_scope(SEND_SCOPE)),
             receipt_sync_enabled=bool(record and record.receipt_sync_token and record.has_scope(READ_SCOPE)),
+            last_receipt_sync_at=record.last_receipt_sync_at if record else None,
+            last_receipt_sync_succeeded=record.last_receipt_sync_succeeded if record else None,
         )
     response.headers["Cache-Control"] = "no-store"
     return result
@@ -76,7 +80,12 @@ def set_receipt_sync(
         if preference.enabled and (record is None or not record.email or not record.has_scope(READ_SCOPE)):
             raise HTTPException(status_code=409, detail="Allow Gmail receipt access before enabling sync.")
         if record is not None:
-            record.receipt_sync_token = (record.receipt_sync_token or uuid4()) if preference.enabled else None
+            if preference.enabled:
+                record.receipt_sync_token = record.receipt_sync_token or uuid4()
+            else:
+                record.receipt_sync_token = None
+                record.last_receipt_sync_at = None
+                record.last_receipt_sync_succeeded = None
     response.headers["Cache-Control"] = "no-store"
     return preference
 

@@ -4,7 +4,7 @@ from argparse import ArgumentParser
 from time import sleep
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -24,29 +24,44 @@ def main() -> int:
     with Session(get_engine()) as session:
         accounts = session.execute(statement).all()
 
-    added = already_present = skipped = deferred = failed = 0
+    added = already_present = skipped = deferred = failed = status_errors = 0
     for user_id, sync_token in accounts:
+        succeeded = False
         try:
             result = import_receipts_for_user(user_id, sync_token=sync_token)
         except HTTPException as error:
             if error.status_code == 409:
                 deferred += 1
-            else:
-                failed += 1
+                continue
+            failed += 1
         except SQLAlchemyError:
             failed += 1
         else:
+            succeeded = True
             added += result.added
             already_present += result.already_present
             skipped += result.skipped
 
+        try:
+            with Session(get_engine()) as session, session.begin():
+                session.execute(
+                    update(GmailConnection)
+                    .where(
+                        GmailConnection.user_id == user_id,
+                        GmailConnection.receipt_sync_token == sync_token,
+                    )
+                    .values(last_receipt_sync_at=func.now(), last_receipt_sync_succeeded=succeeded)
+                )
+        except SQLAlchemyError:
+            status_errors += 1
+
     print(
         f"Gmail sync checked {len(accounts)} opted-in accounts. "
         f"Added {added}, already present {already_present}, skipped {skipped}, "
-        f"deferred {deferred}, failed {failed}.",
+        f"deferred {deferred}, failed {failed}, status write errors {status_errors}.",
         flush=True,
     )
-    return int(failed > 0)
+    return int(failed > 0 or status_errors > 0)
 
 
 def cli() -> int:

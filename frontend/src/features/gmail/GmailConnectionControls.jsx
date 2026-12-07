@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { gmailRequest } from './gmailApi.js'
 
+const syncDateFormat = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
 export default function GmailConnectionControls({ accessToken, purpose, onConnectionChange, disabled }) {
   const [connection, setConnection] = useState(null)
   const [refresh, setRefresh] = useState(0)
@@ -60,6 +65,10 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
       }
       const { enabled } = await response.json()
       const updated = { ...connection, receipt_sync_enabled: enabled }
+      if (!enabled) {
+        updated.last_receipt_sync_at = null
+        updated.last_receipt_sync_succeeded = null
+      }
       setConnection(updated)
       onConnectionChange?.(updated)
     } catch {
@@ -149,6 +158,18 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
           <span className="ml-2 text-stone-700" role="status">
             {action === 'sync' ? 'Saving…' : connection.receipt_sync_enabled ? 'On' : 'Off'}
           </span>
+          {connection.receipt_sync_enabled && (
+            <p className="text-stone-700">
+              {connection.last_receipt_sync_at ? (
+                <>
+                  {connection.last_receipt_sync_succeeded ? 'Last sync completed' : 'Last sync failed'} ·{' '}
+                  <time dateTime={connection.last_receipt_sync_at}>
+                    {syncDateFormat.format(new Date(connection.last_receipt_sync_at))}
+                  </time>
+                </>
+              ) : 'Waiting for the first sync.'}
+            </p>
+          )}
         </div>
       )}
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
