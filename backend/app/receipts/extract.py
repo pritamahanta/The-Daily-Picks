@@ -33,17 +33,25 @@ def only_value[T](values: Iterable[T]) -> T | None:
     return next(iter(distinct)) if len(distinct) == 1 else None
 
 
-def labelled_values(body: str, labels: str) -> list[str]:
-    pattern = re.compile(rf"^[ \t]*(?:{labels})[ \t]*:[ \t]*(.+)$", re.IGNORECASE)
-    return [
-        match.group(1).strip()
-        for line in body.splitlines()
-        if (match := pattern.fullmatch(line))
-    ]
+def labelled_values(body: str, labels: str, *, allow_layout_spacing: bool = False) -> list[str]:
+    normalized = body.replace("\u00a0", " ").replace("\u202f", " ")
+    separator = r"(?:[ \t]*:| {2,}|\t)" if allow_layout_spacing else r"[ \t]*:"
+    inline = re.compile(rf"(?:{labels}){separator}(.+)", re.IGNORECASE)
+    standalone = re.compile(rf"(?:{labels})[ \t]*:?", re.IGNORECASE)
+    lines = [line.strip() for line in normalized.splitlines()]
+    values = []
+    for index, line in enumerate(lines):
+        if match := inline.fullmatch(line):
+            values.append(match.group(1).strip())
+        elif allow_layout_spacing and standalone.fullmatch(line) and index + 1 < len(lines):
+            values.append(lines[index + 1])
+    return values
 
 
 def read_date(value: str) -> date | None:
-    for date_format in ("%Y-%m-%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"):
+    value = re.sub(r"\b([0-9]{1,2})(?:st|nd|rd|th)\b", r"\1", value, flags=re.IGNORECASE)
+    value = re.sub(r",[ \t]*", " ", value)
+    for date_format in ("%Y-%m-%d", "%d %b %Y", "%d %B %Y", "%b %d %Y", "%B %d %Y"):
         try:
             return datetime.strptime(value, date_format).date()
         except ValueError:
@@ -79,14 +87,18 @@ def extract_receipt(subject: str, body: str) -> ReceiptDraft:
 
     total = only_value(
         read_rupee_total(value)
-        for value in labelled_values(body, r"total paid|grand total|order total|total")
+        for value in labelled_values(
+            body, r"total paid|amount paid|grand total|order total|total", allow_layout_spacing=True,
+        )
     )
     return ReceiptDraft(
         store_name=store,
         order_number=only_value(order_number_pattern.findall(f"{subject}\n{body}")),
         purchased_on=only_value(
             read_date(value)
-            for value in labelled_values(body, r"order date|purchase date|purchased on")
+            for value in labelled_values(
+                body, r"order date|purchase date|ordered on|purchased on", allow_layout_spacing=True,
+            )
         ),
         currency="INR" if total is not None else None,
         total_minor=total,
