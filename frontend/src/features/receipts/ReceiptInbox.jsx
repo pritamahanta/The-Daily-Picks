@@ -14,7 +14,7 @@ const receivedAtFormat = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
 })
 
-function ReceiptList({ accessToken, onPurchaseImported }) {
+function ReceiptList({ accessToken, pendingOnly, onPurchaseImported }) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
@@ -32,6 +32,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
         const response = await listReceipts(accessToken, {
           limit: PAGE_SIZE + 1,
           offset,
+          pendingOnly,
           signal: controller.signal,
         })
         if (controller.signal.aborted) return
@@ -52,7 +53,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
 
     load()
     return () => controller.abort()
-  }, [accessToken, offset, requestKey])
+  }, [accessToken, offset, pendingOnly, requestKey])
 
   function refresh() {
     setOffset(0)
@@ -64,6 +65,8 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
     setAttempt((previous) => previous + 1)
   }
 
+  const emptyMessage = pendingOnly ? 'No receipts waiting for review.' : 'No receipts received yet.'
+
   return (
     <div className="mt-4 text-sm">
       {!reviewId && (
@@ -74,7 +77,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
       {current?.error && <p role="alert" className="mt-3 text-red-800">{current.error}</p>}
       {rows?.length === 0 && (
         <p className="mt-3 text-stone-700">
-          {offset === 0 ? 'No receipts received yet.' : 'No receipts on this page.'}
+          {offset === 0 ? emptyMessage : 'No receipts on this page.'}
         </p>
       )}
       {rows?.length > 0 && (
@@ -108,6 +111,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
                     setImportMessage(status === 200
                       ? 'Receipt linked to an existing purchase.'
                       : 'Receipt imported into purchase history.')
+                    if (pendingOnly && offset > 0 && rows.length === 1) setOffset(offset - PAGE_SIZE)
                     closeReview()
                     onPurchaseImported()
                   }}
@@ -141,11 +145,32 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
   )
 }
 
-export default function ReceiptInbox({ accessToken, onPurchaseImported }) {
+export default function ReceiptInbox({ accessToken, pendingOnly, onPurchaseImported }) {
   return (
     <>
       <ForwardingAddress accessToken={accessToken} />
-      <ReceiptList accessToken={accessToken} onPurchaseImported={onPurchaseImported} />
+      <nav aria-label="Receipt view" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 pb-3 text-sm">
+        <a
+          href="#/receipts"
+          aria-current={pendingOnly ? undefined : 'true'}
+          className="text-stone-700 hover:underline aria-[current=true]:font-semibold aria-[current=true]:text-stone-950 aria-[current=true]:underline underline-offset-4"
+        >
+          All receipts
+        </a>
+        <a
+          href="#/receipts?view=pending"
+          aria-current={pendingOnly ? 'true' : undefined}
+          className="text-stone-700 hover:underline aria-[current=true]:font-semibold aria-[current=true]:text-stone-950 aria-[current=true]:underline underline-offset-4"
+        >
+          To review
+        </a>
+      </nav>
+      <ReceiptList
+        key={pendingOnly ? 'pending' : 'all'}
+        accessToken={accessToken}
+        pendingOnly={pendingOnly}
+        onPurchaseImported={onPurchaseImported}
+      />
     </>
   )
 }

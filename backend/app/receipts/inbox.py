@@ -18,6 +18,7 @@ from app.receipts.models import ReceiptImport
 
 
 router = APIRouter(prefix="/api/receipts", tags=["receipts"])
+PENDING_RECEIPT_STATUSES = ("received", "needs_review")
 
 
 class ReceiptSummary(BaseModel):
@@ -34,6 +35,7 @@ def list_receipts(
     response: Response,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    pending_only: bool = False,
 ) -> list[ReceiptSummary]:
     statement = (
         select(
@@ -48,6 +50,8 @@ def list_receipts(
         .limit(limit)
         .offset(offset)
     )
+    if pending_only:
+        statement = statement.where(ReceiptImport.status.in_(PENDING_RECEIPT_STATUSES))
 
     with Session(get_engine()) as session:
         summaries = [
@@ -70,7 +74,7 @@ def count_receipts_to_review(
 ) -> ReceiptReviewCount:
     statement = select(func.count()).select_from(ReceiptImport).where(
         ReceiptImport.user_id == current_user.id,
-        ReceiptImport.status.in_(("received", "needs_review")),
+        ReceiptImport.status.in_(PENDING_RECEIPT_STATUSES),
     )
     with Session(get_engine()) as session:
         count = session.execute(statement).scalar_one()

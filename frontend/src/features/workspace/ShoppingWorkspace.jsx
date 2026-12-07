@@ -12,8 +12,8 @@ const pages = [
   { href: '#/stores', label: 'Stores' },
 ]
 
-function currentPage() {
-  return pages.find(({ href }) => href === window.location.hash) ?? pages[0]
+function currentLocation() {
+  return window.location.hash
 }
 
 function subscribeToPageChange(notify) {
@@ -22,7 +22,9 @@ function subscribeToPageChange(notify) {
 }
 
 export default function ShoppingWorkspace({ session, onSignOut }) {
-  const page = useSyncExternalStore(subscribeToPageChange, currentPage)
+  const location = useSyncExternalStore(subscribeToPageChange, currentLocation)
+  const [path, query] = location.split('?')
+  const page = pages.find(({ href }) => href === path) ?? pages[0]
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
   const { accessToken, user } = session
@@ -79,7 +81,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           />
         )}
         {page.href === '#/receipts' && (
-          <ReceiptInbox accessToken={accessToken} onPurchaseImported={purchaseChanged} />
+          <ReceiptInbox
+            accessToken={accessToken}
+            pendingOnly={new URLSearchParams(query).get('view') === 'pending'}
+            onPurchaseImported={purchaseChanged}
+          />
         )}
         {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
       </main>

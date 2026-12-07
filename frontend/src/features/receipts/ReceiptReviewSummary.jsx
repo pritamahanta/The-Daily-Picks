@@ -33,7 +33,7 @@ export default function ReceiptReviewSummary({ accessToken, refreshKey }) {
     <section aria-labelledby="receipt-review-heading" className="mt-5 border border-stone-300 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
         <h2 id="receipt-review-heading" className="text-sm font-semibold">Receipts to review</h2>
-        <a href="#/receipts" className="text-sm underline underline-offset-4">Open receipt inbox</a>
+        <a href="#/receipts?view=pending" className="text-sm underline underline-offset-4">Review receipts</a>
       </div>
       {result?.error ? (
         <div className="mt-3 flex flex-wrap items-baseline gap-3 text-sm">
