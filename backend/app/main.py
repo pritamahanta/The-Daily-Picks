@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.assistant.routes import router as assistant_router
 from app.current_user import router as current_user_router
 from app.database import get_engine
 from app.login import router as login_router
@@ -39,6 +40,7 @@ app.include_router(refunds_router)
 app.include_router(receipt_addresses_router)
 app.include_router(receipt_inbox_router)
 app.include_router(postmark_router)
+app.include_router(assistant_router)
 
 
 @app.exception_handler(RequestValidationError)

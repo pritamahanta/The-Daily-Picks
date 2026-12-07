@@ -74,3 +74,15 @@ The `render.yaml` Blueprint creates one Docker web service on Render's Free plan
 For later releases, run migrations from the version being deployed before selecting **Manual Deploy → Deploy latest commit** on the Render service. Automatic code deploys are disabled so you can control this order. See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and [manual deployment docs](https://render.com/docs/deploys#manual-deploys).
 
 Render's Free web service sleeps after inactivity, so the first request can be slow. Configure live receipt forwarding separately by adding `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` in the service environment when the Postmark inbound domain and webhook are ready. See [Render Free service limits](https://render.com/docs/free).
+
+## Order assistant API
+
+Install the updated backend requirements. Set `OPENAI_API_KEY` in the backend environment and restart it. The assistant uses `gpt-5.4-mini` by default. You can set `OPENAI_MODEL` to a model available to your API project that supports Responses API function calling.
+
+In `/docs`, sign in through `POST /api/auth/login`, then use **Authorize** to provide the returned access token. Try `POST /api/assistant/ask` with an order number you have saved.
+
+```json
+{"question":"What is the latest shipment status for order FFE123074?"}
+```
+
+The model receives the question and the purchase and shipment summaries it requests. Each question runs independently. The tools read saved records for the signed-in account. They do not contact the carrier or send email.

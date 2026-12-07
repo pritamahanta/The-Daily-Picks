@@ -1,0 +1,124 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.database import get_engine
+from app.purchases.models import Purchase, PurchaseItem
+from app.shipments.models import Shipment
+from app.shipments.routes import require_owned_purchase
+
+
+class SearchArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00]+$"
+    )]
+
+
+class ShipmentArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    purchase_id: UUID
+
+
+TOOLS = [
+    {
+        "type": "function",
+        "name": "search_purchases",
+        "description": (
+            "Search the signed-in customer's purchases by store name, order number, or item name. "
+            "Use a short phrase, such as the brand or the order number."
+        ),
+        "parameters": SearchArgs.model_json_schema(),
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "get_shipments",
+        "description": (
+            "Read shipment updates saved in The Daily Picks for a purchase ID from search_purchases."
+        ),
+        "parameters": ShipmentArgs.model_json_schema(),
+        "strict": True,
+    },
+]
+
+SEARCH_LIMIT = 5
+SHIPMENT_LIMIT = 10
+
+
+def search_purchases(user_id: UUID, query: str) -> dict:
+    statement = (
+        select(Purchase.id, Purchase.store_name, Purchase.order_number, Purchase.purchased_on)
+        .where(
+            Purchase.user_id == user_id,
+            or_(
+                Purchase.store_name.icontains(query, autoescape=True),
+                Purchase.order_number.icontains(query, autoescape=True),
+                Purchase.items.any(PurchaseItem.name.icontains(query, autoescape=True)),
+            ),
+        )
+        .order_by(Purchase.purchased_on.desc(), Purchase.created_at.desc(), Purchase.id.desc())
+        .limit(SEARCH_LIMIT + 1)
+    )
+    with Session(get_engine()) as session:
+        rows = session.execute(statement).mappings().all()
+
+    return {
+        "purchases": [
+            {
+                "purchase_id": str(row.id),
+                "store_name": row.store_name,
+                "order_number": row.order_number,
+                "purchased_on": row.purchased_on.isoformat(),
+            }
+            for row in rows[:SEARCH_LIMIT]
+        ],
+        "has_more": len(rows) > SEARCH_LIMIT,
+    }
+
+
+def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
+    statement = (
+        select(Shipment.status, Shipment.carrier, Shipment.shipped_on, Shipment.delivered_on)
+        .where(Shipment.purchase_id == purchase_id)
+        .order_by(Shipment.created_at.desc(), Shipment.id.desc())
+        .limit(SHIPMENT_LIMIT + 1)
+    )
+    with Session(get_engine()) as session:
+        require_owned_purchase(session, purchase_id, user_id)
+        rows = session.execute(statement).mappings().all()
+
+    return {
+        "shipments": [
+            {
+                "status": row.status,
+                "carrier": row.carrier,
+                "shipped_on": row.shipped_on.isoformat() if row.shipped_on else None,
+                "delivered_on": row.delivered_on.isoformat() if row.delivered_on else None,
+            }
+            for row in rows[:SHIPMENT_LIMIT]
+        ],
+        "has_more": len(rows) > SHIPMENT_LIMIT,
+    }
+
+
+def call_tool(user_id: UUID, name: str, arguments: str) -> dict:
+    try:
+        if name == "search_purchases":
+            filters = SearchArgs.model_validate_json(arguments)
+            return search_purchases(user_id, filters.query)
+        if name == "get_shipments":
+            selection = ShipmentArgs.model_validate_json(arguments)
+            return get_shipments(user_id, selection.purchase_id)
+    except ValidationError:
+        return {"error": "Invalid arguments for this tool."}
+    except HTTPException as error:
+        if error.status_code != 404:
+            raise
+        return {"error": "Purchase not found."}
+
+    return {"error": "Unknown tool."}
