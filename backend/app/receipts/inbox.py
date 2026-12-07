@@ -4,11 +4,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
+from app.models import User
 from app.purchases.models import Purchase
 from app.purchases.schemas import CreatePurchaseRequest, PurchaseResponse
 from app.purchases.service import add_purchase
@@ -102,10 +103,61 @@ def extract_receipt_draft(
     )
 
 
+def find_matching_purchase(
+    session: Session, user_id: UUID, payload: CreatePurchaseRequest
+) -> Purchase | None:
+    if payload.order_number is None:
+        return None
+
+    # Serialize approvals for this account before looking for an existing purchase.
+    session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    matches = session.scalars(
+        select(Purchase)
+        .where(
+            Purchase.user_id == user_id,
+            func.lower(Purchase.store_name) == func.lower(payload.store_name),
+            func.lower(Purchase.order_number) == func.lower(payload.order_number),
+        )
+        .options(selectinload(Purchase.items))
+        .limit(2)
+    ).all()
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail="Multiple purchases match this store and order number.")
+
+    purchase = matches[0]
+    if (
+        purchase.purchased_on != payload.purchased_on
+        or purchase.currency != payload.currency
+        or purchase.total_minor != payload.total_minor
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A purchase with this store and order number has a different date, currency, or total. Check your purchase history.",
+        )
+
+    if payload.items and [item.model_dump() for item in payload.items] != [
+        {
+            "name": item.name,
+            "variant": item.variant,
+            "quantity": item.quantity,
+            "unit_price_minor": item.unit_price_minor,
+        }
+        for item in purchase.items
+    ]:
+        raise HTTPException(
+            status_code=409,
+            detail="A purchase with this store and order number has different line items. Check your purchase history.",
+        )
+
+    return purchase
+
+
 @router.post(
     "/imports/{receipt_id}/approve",
     status_code=status.HTTP_201_CREATED,
-    responses={200: {"model": PurchaseResponse, "description": "Receipt already approved"}},
+    responses={200: {"model": PurchaseResponse, "description": "Existing purchase linked or receipt already approved"}},
 )
 def approve_receipt(
     receipt_id: UUID,
@@ -130,7 +182,12 @@ def approve_receipt(
         if receipt.status != "needs_review":
             raise HTTPException(status_code=409, detail="Extract the receipt for review before approving")
 
-        purchase = add_purchase(session, current_user.id, payload)
+        purchase = find_matching_purchase(session, current_user.id, payload)
+        if purchase is None:
+            purchase = add_purchase(session, current_user.id, payload)
+        else:
+            response.status_code = status.HTTP_200_OK
+
         receipt.purchase_id = purchase.id
         receipt.status = "imported"
         return PurchaseResponse.model_validate(purchase)

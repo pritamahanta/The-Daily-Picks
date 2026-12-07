@@ -19,7 +19,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   const [reviewId, setReviewId] = useState(null)
-  const [imported, setImported] = useState(false)
+  const [importMessage, setImportMessage] = useState('')
   const requestKey = `${offset}:${attempt}`
   const current = result?.requestKey === requestKey ? result : null
   const rows = current?.rows
@@ -69,7 +69,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
       {!reviewId && (
         <button type="button" className="underline underline-offset-4" onClick={refresh}>Refresh inbox</button>
       )}
-      {imported && <p role="status" className="mt-3 text-stone-700">Receipt imported into purchase history.</p>}
+      {importMessage && <p role="status" className="mt-3 text-stone-700">{importMessage}</p>}
       {!current && <p role="status" className="mt-3 text-stone-700">Loading receipts…</p>}
       {current?.error && <p role="alert" className="mt-3 text-red-800">{current.error}</p>}
       {rows?.length === 0 && (
@@ -92,7 +92,7 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
                   type="button"
                   className="underline underline-offset-4"
                   onClick={() => {
-                    setImported(false)
+                    setImportMessage('')
                     setReviewId(receipt.id)
                   }}
                 >
@@ -104,8 +104,10 @@ function ReceiptList({ accessToken, onPurchaseImported }) {
                   accessToken={accessToken}
                   receiptId={receipt.id}
                   onCancel={closeReview}
-                  onImported={() => {
-                    setImported(true)
+                  onImported={(status) => {
+                    setImportMessage(status === 200
+                      ? 'Receipt linked to an existing purchase.'
+                      : 'Receipt imported into purchase history.')
                     closeReview()
                     onPurchaseImported()
                   }}

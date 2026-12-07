@@ -59,7 +59,8 @@ export default function PurchaseForm({
         return
       }
       if (draft && response.status === 409) {
-        setError('This receipt could not be imported. Refresh the inbox and check its status.')
+        const { detail } = await response.json()
+        setError(typeof detail === 'string' ? detail : 'Could not import this receipt. Check your purchase history.')
         return
       }
       if (response.status === 422) {
@@ -68,7 +69,7 @@ export default function PurchaseForm({
       }
       if (!response.ok) throw new Error('Purchase creation failed')
 
-      onSaved()
+      onSaved(response.status)
     } catch {
       setError('Could not confirm the save. Check your purchase history before trying again.')
     } finally {
