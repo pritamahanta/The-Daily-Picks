@@ -1,4 +1,4 @@
-const apiOrigin = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+import { apiOrigin } from '../../apiOrigin.js'
 
 export function submitCredentials(endpoint, credentials) {
   return fetch(`${apiOrigin}/api/auth/${endpoint}`, {

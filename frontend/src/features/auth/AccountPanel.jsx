@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import StoresPanel from '../stores/StoresPanel.jsx'
 import AccountForm from './AccountForm.jsx'
 
 export default function AccountPanel() {
@@ -34,6 +35,7 @@ export default function AccountPanel() {
           >
             Sign out
           </button>
+          <StoresPanel accessToken={session.accessToken} />
         </>
       ) : (
         <AccountForm initialError={signInMessage} onSignIn={setSession} />

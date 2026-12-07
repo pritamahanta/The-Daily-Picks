@@ -1,0 +1,21 @@
+import { apiOrigin } from '../../apiOrigin.js'
+
+const storesUrl = `${apiOrigin}/api/stores`
+
+export function listStores(accessToken, signal) {
+  return fetch(storesUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  })
+}
+
+export function saveStore(accessToken, store) {
+  return fetch(storesUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(store),
+  })
+}

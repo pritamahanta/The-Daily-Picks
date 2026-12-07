@@ -48,7 +48,7 @@ export default function AccountForm({ initialError, onSignIn }) {
       const { access_token, expires_in } = data
       const expiresAt = Date.now() + expires_in * 1000
       const user = await fetchCurrentUser(access_token)
-      onSignIn({ user, expiresAt })
+      onSignIn({ user, expiresAt, accessToken: access_token })
     } catch {
       setError(creatingAccount
         ? 'Account creation is unavailable right now. Try again.'
