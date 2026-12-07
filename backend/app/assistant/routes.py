@@ -1,3 +1,4 @@
+from functools import partial
 import logging
 import os
 import re
@@ -8,7 +9,7 @@ from openai import APIError, APIStatusError, APITimeoutError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, answer_order_question
-from app.assistant.groq_agent import answer_groq_question
+from app.assistant.chat_agent import answer_chat_question
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -29,10 +30,12 @@ def provider_error_message(provider: str, status_code: int, code: str) -> str:
         return f"The {provider} API quota or spend limit was reached. Check billing and usage limits."
     if status_code == 401:
         return f"{provider} rejected the API credentials. Check the server's API key."
-    if code == "model_not_found":
+    if code == "model_not_found" or (provider == "Gemini" and status_code == 404):
         return f"The {provider} project cannot access the configured model. Check its model access."
     if status_code == 403:
-        return f"{provider} denied the request. Check the API project permissions."
+        return f"{provider} denied the request. Check the API key and project permissions."
+    if provider == "Gemini" and status_code == 429:
+        return "Gemini's API quota was reached. Check your project's rate and daily limits in AI Studio."
     if status_code == 429:
         return f"{provider} is rate-limiting the order assistant. Wait briefly and try again."
     return "The order assistant could not finish this lookup. Check the backend log."
@@ -74,7 +77,13 @@ def ask_assistant(
         key_name = "GROQ_API_KEY"
         model = os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b"
         base_url = "https://api.groq.com/openai/v1"
-        run_agent = answer_groq_question
+        run_agent = partial(answer_chat_question, provider=provider)
+    elif configured_provider == "gemini":
+        provider = "Gemini"
+        key_name = "GEMINI_API_KEY"
+        model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
+        base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        run_agent = partial(answer_chat_question, provider=provider)
     elif configured_provider == "openai":
         provider = "OpenAI"
         key_name = "OPENAI_API_KEY"

@@ -20,28 +20,37 @@ CHAT_TOOLS = [
 ]
 
 
-def answer_groq_question(
+def answer_chat_question(
     client: OpenAI,
     model: str,
     user_id: UUID,
     question: str,
     *,
+    provider: str,
     previous_turns: list[dict[str, str]] | None = None,
 ) -> str:
     messages = [
         {"role": "system", "content": INSTRUCTIONS},
         {"role": "user", "content": question_input(question, previous_turns)},
     ]
-    for step in range(MAX_TOOL_CALLS + 1):
+    if provider == "Gemini":
+        request_options = {"max_tokens": 1600}
+    else:
+        request_options = {
+            "parallel_tool_calls": False,
+            "reasoning_effort": "low",
+            "max_completion_tokens": 800,
+            "extra_body": {"include_reasoning": False},
+        }
+
+    remaining_calls = MAX_TOOL_CALLS
+    for _ in range(MAX_TOOL_CALLS + 1):
         completion = client.chat.completions.create(
             model=model,
             messages=messages,
             tools=CHAT_TOOLS,
-            tool_choice="none" if step == MAX_TOOL_CALLS else "auto",
-            parallel_tool_calls=False,
-            reasoning_effort="low",
-            max_completion_tokens=800,
-            extra_body={"include_reasoning": False},
+            tool_choice="auto" if remaining_calls else "none",
+            **request_options,
         )
         if not completion.choices:
             raise AssistantRunError("empty_answer")
@@ -56,18 +65,17 @@ def answer_groq_question(
             if choice.finish_reason == "stop" and answer:
                 return answer
             raise AssistantRunError("empty_answer")
-        if step == MAX_TOOL_CALLS:
+        if len(calls) > remaining_calls:
             raise AssistantRunError("tool_budget_exhausted")
-        if len(calls) != 1 or calls[0].type != "function":
+        if any(call.type != "function" for call in calls):
             raise AssistantRunError("unexpected_tool_calls")
 
-        call = calls[0]
-        output = call_tool(user_id, call.function.name, call.function.arguments)
-        messages.append({
-            "role": "assistant",
-            "content": message.content,
-            "tool_calls": [call.model_dump(include={"id", "type", "function"})],
-        })
-        messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)})
+        # Gemini attaches opaque thought signatures to tool calls. Replay the
+        # assistant message as returned before appending the corresponding results.
+        messages.append(message.model_dump(exclude_none=True))
+        for call in calls:
+            output = call_tool(user_id, call.function.name, call.function.arguments)
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)})
+        remaining_calls -= len(calls)
 
     raise AssistantRunError("tool_budget_exhausted")

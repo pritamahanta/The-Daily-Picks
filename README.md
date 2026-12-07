@@ -79,6 +79,15 @@ Render's Free web service sleeps after inactivity, so the first request can be s
 
 Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).
 
+To use Gemini for local testing, create a key in a Free tier project and add the following to the backend environment before restarting the server. The default Gemini model is `gemini-3.5-flash-lite`. See [Google AI Studio API keys](https://aistudio.google.com/apikey) and [Gemini pricing and free tier](https://ai.google.dev/gemini-api/docs/pricing).
+
+```dotenv
+ASSISTANT_PROVIDER=gemini
+GEMINI_API_KEY='your-key-here'
+```
+
+Test the Gemini Free tier with fictional orders in a demo account. The free service may use prompts and outputs to improve Google's products. See the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
+
 To use the original OpenAI integration, explicitly set `ASSISTANT_PROVIDER=openai` and provide `OPENAI_API_KEY`. The model defaults to `gpt-5.4-mini` for that provider. The app sends each question to the selected provider only.
 
 Sign in to the app, open **Ask**, and enter a question about a saved order. For API testing in `/docs`, sign in through `POST /api/auth/login`, then use **Authorize** to provide the returned access token. Try `POST /api/assistant/ask` with an order number you have saved.
