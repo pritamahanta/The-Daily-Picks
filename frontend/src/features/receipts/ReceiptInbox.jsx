@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import ForwardingAddress from './ForwardingAddress.jsx'
+import ReceiptReview from './ReceiptReview.jsx'
 import { listReceipts } from './receiptsApi.js'
 
 const PAGE_SIZE = 10
@@ -13,10 +14,12 @@ const receivedAtFormat = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
 })
 
-function ReceiptList({ accessToken }) {
+function ReceiptList({ accessToken, onPurchaseImported }) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
+  const [reviewId, setReviewId] = useState(null)
+  const [imported, setImported] = useState(false)
   const requestKey = `${offset}:${attempt}`
   const current = result?.requestKey === requestKey ? result : null
   const rows = current?.rows
@@ -56,9 +59,17 @@ function ReceiptList({ accessToken }) {
     setAttempt((previous) => previous + 1)
   }
 
+  function closeReview() {
+    setReviewId(null)
+    setAttempt((previous) => previous + 1)
+  }
+
   return (
     <div className="mt-4 text-sm">
-      <button type="button" className="underline underline-offset-4" onClick={refresh}>Refresh inbox</button>
+      {!reviewId && (
+        <button type="button" className="underline underline-offset-4" onClick={refresh}>Refresh inbox</button>
+      )}
+      {imported && <p role="status" className="mt-3 text-stone-700">Receipt imported into purchase history.</p>}
       {!current && <p role="status" className="mt-3 text-stone-700">Loading receipts…</p>}
       {current?.error && <p role="alert" className="mt-3 text-red-800">{current.error}</p>}
       {rows?.length === 0 && (
@@ -76,11 +87,35 @@ function ReceiptList({ accessToken }) {
                 <time dateTime={receipt.received_at}>{receivedAtFormat.format(new Date(receipt.received_at))}</time>
                 <span>{statusLabels[receipt.status]}</span>
               </div>
+              {!reviewId && receipt.status !== 'imported' && (
+                <button
+                  type="button"
+                  className="underline underline-offset-4"
+                  onClick={() => {
+                    setImported(false)
+                    setReviewId(receipt.id)
+                  }}
+                >
+                  Review receipt
+                </button>
+              )}
+              {reviewId === receipt.id && (
+                <ReceiptReview
+                  accessToken={accessToken}
+                  receiptId={receipt.id}
+                  onCancel={closeReview}
+                  onImported={() => {
+                    setImported(true)
+                    closeReview()
+                    onPurchaseImported()
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
       )}
-      {(offset > 0 || rows?.length > PAGE_SIZE) && (
+      {!reviewId && (offset > 0 || rows?.length > PAGE_SIZE) && (
         <nav aria-label="Receipt inbox pages" className="mt-3 flex gap-5">
           <button
             type="button"
@@ -104,15 +139,15 @@ function ReceiptList({ accessToken }) {
   )
 }
 
-export default function ReceiptInbox({ accessToken }) {
-  const [open, setOpen] = useState(false)
+export default function ReceiptInbox({ accessToken, onPurchaseImported }) {
+  const [hasOpened, setHasOpened] = useState(false)
   return (
-    <details className="mt-9 border-t border-stone-300 pt-7" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="mt-9 border-t border-stone-300 pt-7" onToggle={(event) => { if (event.currentTarget.open) setHasOpened(true) }}>
       <summary className="w-fit cursor-pointer text-xl font-medium">Receipt inbox</summary>
-      {open && (
+      {hasOpened && (
         <>
           <ForwardingAddress accessToken={accessToken} />
-          <ReceiptList accessToken={accessToken} />
+          <ReceiptList accessToken={accessToken} onPurchaseImported={onPurchaseImported} />
         </>
       )}
     </details>

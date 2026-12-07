@@ -7,6 +7,7 @@ import AccountForm from './AccountForm.jsx'
 export default function AccountPanel() {
   const [session, setSession] = useState(null)
   const [signInMessage, setSignInMessage] = useState('')
+  const [receiptImportVersion, setReceiptImportVersion] = useState(0)
 
   useEffect(() => {
     if (!session) return
@@ -37,8 +38,11 @@ export default function AccountPanel() {
           >
             Sign out
           </button>
-          <PurchasesPanel accessToken={session.accessToken} />
-          <ReceiptInbox accessToken={session.accessToken} />
+          <PurchasesPanel accessToken={session.accessToken} refreshKey={receiptImportVersion} />
+          <ReceiptInbox
+            accessToken={session.accessToken}
+            onPurchaseImported={() => setReceiptImportVersion((version) => version + 1)}
+          />
           <StoresPanel accessToken={session.accessToken} />
         </>
       ) : (

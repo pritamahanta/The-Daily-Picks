@@ -14,3 +14,22 @@ export function requestForwardingAddress(accessToken) {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
 }
+
+export function extractReceipt(accessToken, receiptId, signal) {
+  return fetch(`${apiOrigin}/api/receipts/imports/${receiptId}/extract`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  })
+}
+
+export function approveReceipt(accessToken, receiptId, purchase) {
+  return fetch(`${apiOrigin}/api/receipts/imports/${receiptId}/approve`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(purchase),
+  })
+}

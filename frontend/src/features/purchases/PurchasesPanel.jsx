@@ -48,7 +48,7 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
   )
 }
 
-export default function PurchasesPanel({ accessToken }) {
+export default function PurchasesPanel({ accessToken, refreshKey }) {
   const [offset, setOffset] = useState(0)
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
@@ -75,7 +75,10 @@ export default function PurchasesPanel({ accessToken }) {
         if (!response.ok) throw new Error('Purchase list failed')
 
         const rows = await response.json()
-        if (!controller.signal.aborted) setPurchases(rows)
+        if (!controller.signal.aborted) {
+          setPurchases(rows)
+          setError('')
+        }
       } catch {
         if (!controller.signal.aborted) setError('Could not load your purchases.')
       }
@@ -83,7 +86,7 @@ export default function PurchasesPanel({ accessToken }) {
 
     load()
     return () => controller.abort()
-  }, [accessToken, offset, loadAttempt])
+  }, [accessToken, offset, loadAttempt, refreshKey])
 
   function openPage(nextOffset) {
     setError('')
@@ -127,7 +130,7 @@ export default function PurchasesPanel({ accessToken }) {
           onSaved={purchaseSaved}
         />
       )}
-      <MonthlySpending accessToken={accessToken} refreshKey={`${loadAttempt}:${spendingVersion}`} />
+      <MonthlySpending accessToken={accessToken} refreshKey={`${loadAttempt}:${spendingVersion}:${refreshKey}`} />
       {savedMessage && <p role="status" className="mt-4 text-sm text-stone-700">{savedMessage}</p>}
       {error && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">

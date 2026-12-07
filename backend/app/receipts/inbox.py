@@ -62,6 +62,7 @@ class ReceiptExtraction(BaseModel):
     receipt_id: UUID
     status: Literal["needs_review"] = "needs_review"
     draft: ReceiptDraft
+    body_text: str
     missing_fields: list[str]
 
 
@@ -87,7 +88,8 @@ def extract_receipt_draft(
         if receipt.status == "imported":
             raise HTTPException(status_code=409, detail="This receipt has already been imported")
 
-        draft = extract_receipt(receipt.subject, receipt.body_text)
+        body_text = receipt.body_text
+        draft = extract_receipt(receipt.subject, body_text)
         missing = [
             field for field in ("store_name", "purchased_on", "currency", "total_minor")
             if getattr(draft, field) is None
@@ -95,7 +97,9 @@ def extract_receipt_draft(
         receipt.status = "needs_review"
 
     response.headers["Cache-Control"] = "no-store"
-    return ReceiptExtraction(receipt_id=receipt_id, draft=draft, missing_fields=missing)
+    return ReceiptExtraction(
+        receipt_id=receipt_id, draft=draft, body_text=body_text, missing_fields=missing
+    )
 
 
 @router.post(

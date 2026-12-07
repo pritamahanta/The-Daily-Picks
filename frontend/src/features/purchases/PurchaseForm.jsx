@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react'
-import { toMinorUnits } from '../../money.js'
+import { editableAmount, toMinorUnits } from '../../money.js'
 import { createPurchase } from './purchasesApi.js'
 
-export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
+export default function PurchaseForm({
+  accessToken, onCancel, onSaved, draft, submitPurchase = createPurchase,
+}) {
   const nextItemKey = useRef(0)
   const [itemKeys, setItemKeys] = useState([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const initialCurrency = draft?.currency ?? 'INR'
 
   function addItem() {
     const key = nextItemKey.current++
@@ -16,19 +19,20 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
   async function submit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const total = toMinorUnits(fields.get('total'), 'INR')
+    const currency = fields.get('currency')?.toUpperCase() ?? initialCurrency
+    const total = toMinorUnits(fields.get('total'), currency)
     const items = []
 
     if (total === null) {
-      setError('Enter a total in rupees with up to two decimal places.')
+      setError(draft ? `Enter a valid amount in ${currency}.` : 'Enter a total in rupees with up to two decimal places.')
       return
     }
 
     for (const key of itemKeys) {
       const price = fields.get(`price-${key}`).trim()
-      const unitPrice = price ? toMinorUnits(price, 'INR') : null
+      const unitPrice = price ? toMinorUnits(price, currency) : null
       if (price && unitPrice === null) {
-        setError('Enter item prices in rupees with up to two decimal places.')
+        setError(draft ? `Enter valid item prices in ${currency}.` : 'Enter item prices in rupees with up to two decimal places.')
         return
       }
       items.push({
@@ -42,16 +46,20 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
     setError('')
     setSaving(true)
     try {
-      const response = await createPurchase(accessToken, {
+      const response = await submitPurchase(accessToken, {
         store_name: fields.get('store_name').trim(),
         order_number: fields.get('order_number').trim() || null,
         purchased_on: fields.get('purchased_on'),
-        currency: 'INR',
+        currency,
         total_minor: total,
         items,
       })
       if (response.status === 401) {
         setError('Sign in again to save your purchase.')
+        return
+      }
+      if (draft && response.status === 409) {
+        setError('This receipt could not be imported. Refresh the inbox and check its status.')
         return
       }
       if (response.status === 422) {
@@ -73,22 +81,43 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
       <fieldset disabled={saving} className="grid min-w-0 gap-4">
         <label className="grid gap-2 text-sm font-medium">
           Store name
-          <input name="store_name" className="account-input" maxLength={120} required />
+          <input name="store_name" className="account-input" defaultValue={draft?.store_name ?? ''} maxLength={120} required />
         </label>
         <label className="grid gap-2 text-sm font-medium">
           Order number (optional)
-          <input name="order_number" className="account-input" maxLength={120} />
+          <input name="order_number" className="account-input" defaultValue={draft?.order_number ?? ''} maxLength={120} />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="grid min-w-0 gap-2 text-sm font-medium">
             Purchase date
-            <input name="purchased_on" type="date" className="account-input min-w-0" required />
+            <input name="purchased_on" type="date" className="account-input min-w-0" defaultValue={draft?.purchased_on ?? ''} required />
           </label>
           <label className="grid gap-2 text-sm font-medium">
-            Total paid (₹)
-            <input name="total" inputMode="decimal" className="account-input" maxLength={17} required />
+            {draft ? 'Total paid' : 'Total paid (₹)'}
+            <input
+              name="total"
+              inputMode="decimal"
+              className="account-input"
+              defaultValue={draft?.total_minor == null ? '' : editableAmount(draft.total_minor, initialCurrency)}
+              maxLength={17}
+              required
+            />
           </label>
         </div>
+        {draft && (
+          <label className="grid gap-2 text-sm font-medium">
+            Currency code
+            <input
+              name="currency"
+              className="account-input uppercase"
+              defaultValue={initialCurrency}
+              pattern="[A-Za-z]{3}"
+              maxLength={3}
+              title="Three letters, such as INR or USD"
+              required
+            />
+          </label>
+        )}
         {itemKeys.map((key, index) => (
           <fieldset key={key} className="grid min-w-0 gap-4 border border-stone-300 p-3">
             <legend className="px-1 text-sm font-medium">Item {index + 1}</legend>
@@ -106,7 +135,7 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
                 <input name={`quantity-${key}`} type="number" min={1} max={2147483647} defaultValue={1} className="account-input" required />
               </label>
               <label className="grid gap-2 text-sm font-medium">
-                Unit price (₹, optional)
+                {draft ? 'Unit price (optional)' : 'Unit price (₹, optional)'}
                 <input name={`price-${key}`} inputMode="decimal" className="account-input" maxLength={17} />
               </label>
             </div>
@@ -127,7 +156,7 @@ export default function PurchaseForm({ accessToken, onCancel, onSaved }) {
         {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
         <div className="flex flex-wrap gap-4">
           <button type="submit" className="min-h-12 bg-stone-950 px-5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-60">
-            {saving ? 'Saving…' : 'Save purchase'}
+            {saving ? 'Saving…' : (draft ? 'Import purchase' : 'Save purchase')}
           </button>
           <button type="button" onClick={onCancel} className="text-sm underline underline-offset-4">
             Cancel

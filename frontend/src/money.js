@@ -2,14 +2,22 @@ function currencyFormatter(currency) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency })
 }
 
+function decimalAmount(amount, digits) {
+  if (digits === 0) return String(amount)
+
+  const minorUnits = String(amount).padStart(digits + 1, '0')
+  return `${minorUnits.slice(0, -digits)}.${minorUnits.slice(-digits)}`
+}
+
+export function editableAmount(amount, currency) {
+  const digits = currencyFormatter(currency).resolvedOptions().maximumFractionDigits
+  return decimalAmount(amount, digits)
+}
+
 export function formatTotal(amount, currency) {
   const formatter = currencyFormatter(currency)
   const digits = formatter.resolvedOptions().maximumFractionDigits
-  if (digits === 0) return formatter.format(amount)
-
-  const minorUnits = String(amount).padStart(digits + 1, '0')
-  const decimal = `${minorUnits.slice(0, -digits)}.${minorUnits.slice(-digits)}`
-  return formatter.format(decimal)
+  return formatter.format(decimalAmount(amount, digits))
 }
 
 export function toMinorUnits(value, currency) {
