@@ -25,8 +25,11 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 export DATABASE_URL='postgresql+psycopg://daily_picks:daily_picks_dev@127.0.0.1:5433/daily_picks'
 python -m alembic upgrade head
+export AUTH_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python -m uvicorn app.main:app --reload
 ```
+
+The command generates a local login signing key. Reuse the same key across restarts if you want existing tokens to stay valid. For a deployed API, set a persistent `AUTH_SECRET` in the service environment.
 
 **Frontend**
 
