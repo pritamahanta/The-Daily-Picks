@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import ForwardingAddress from './ForwardingAddress.jsx'
 import { listReceipts } from './receiptsApi.js'
 
 const PAGE_SIZE = 10
@@ -108,7 +109,12 @@ export default function ReceiptInbox({ accessToken }) {
   return (
     <details className="mt-9 border-t border-stone-300 pt-7" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="w-fit cursor-pointer text-xl font-medium">Receipt inbox</summary>
-      {open && <ReceiptList accessToken={accessToken} />}
+      {open && (
+        <>
+          <ForwardingAddress accessToken={accessToken} />
+          <ReceiptList accessToken={accessToken} />
+        </>
+      )}
     </details>
   )
 }
