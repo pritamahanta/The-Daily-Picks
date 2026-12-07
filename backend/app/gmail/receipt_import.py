@@ -2,6 +2,7 @@ from base64 import b64decode
 from binascii import Error as Base64Error
 from email.utils import parseaddr
 from hashlib import sha256
+from html.parser import HTMLParser
 import re
 
 from fastapi import APIRouter, HTTPException, Response
@@ -37,10 +38,40 @@ class GmailImportResult(BaseModel):
     skipped: int
 
 
-def find_plain_body(part: dict, depth: int = 0) -> str:
+class ReceiptHTMLText(HTMLParser):
+    ignored_tags = {"head", "script", "style", "template"}
+    layout_tags = {"br", "div", "p", "li", "tr", "td", "th", "h1", "h2", "h3", "hr"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.chunks: list[str] = []
+        self.ignored: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.ignored_tags:
+            self.ignored.append(tag)
+        elif not self.ignored and tag in self.layout_tags:
+            self.chunks.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.ignored:
+            if tag == self.ignored[-1]:
+                self.ignored.pop()
+        elif tag in self.layout_tags:
+            self.chunks.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.ignored:
+            self.chunks.append(re.sub(r"\s+", " ", data))
+
+    def text(self) -> str:
+        return "\n".join(line.strip() for line in "".join(self.chunks).splitlines() if line.strip())
+
+
+def find_message_body(part: dict, mime_type: str, depth: int = 0) -> str:
     if depth >= 12 or part.get("filename"):
         return ""
-    if part.get("mimeType") == "text/plain":
+    if part.get("mimeType") == mime_type:
         body = part.get("body") or {}
         encoded = body.get("data", "")
         if not isinstance(encoded, str) or len(encoded) > MAX_ENCODED_BODY:
@@ -53,7 +84,7 @@ def find_plain_body(part: dict, depth: int = 0) -> str:
     if not (part.get("mimeType") or "").startswith("multipart/"):
         return ""
     for child in part.get("parts") or []:
-        if text := find_plain_body(child, depth + 1):
+        if (text := find_message_body(child, mime_type, depth + 1)).strip():
             return text
     return ""
 
@@ -61,9 +92,17 @@ def find_plain_body(part: dict, depth: int = 0) -> str:
 def receipt_draft(message: dict) -> dict | None:
     payload = message.get("payload") or {}
     headers = {part["name"].lower(): part["value"] for part in payload.get("headers", [])}
-    body = find_plain_body(payload)
-    if not body:
-        return None
+    body = find_message_body(payload, "text/plain")
+    if not body.strip():
+        html = find_message_body(payload, "text/html")
+        if not html.strip():
+            return None
+        parser = ReceiptHTMLText()
+        parser.feed(html)
+        parser.close()
+        body = parser.text()
+        if not body:
+            return None
 
     draft = extract_receipt(headers.get("subject", ""), body)
     if draft.order_number is None and draft.total_minor is None:
