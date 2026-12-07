@@ -12,7 +12,7 @@ from sqlalchemy import (
     Uuid,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models import Base
 
@@ -35,6 +35,12 @@ class Purchase(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+
+    items: Mapped[list["PurchaseItem"]] = relationship(
+        order_by="PurchaseItem.position",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
 
