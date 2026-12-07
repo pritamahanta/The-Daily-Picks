@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -39,7 +40,8 @@ TOOLS = [
         "type": "function",
         "name": "get_shipments",
         "description": (
-            "Read shipment updates saved in The Daily Picks for a purchase ID from search_purchases."
+            "Read saved shipment updates, expected delivery dates, and overdue flags "
+            "for a purchase ID from search_purchases."
         ),
         "parameters": ShipmentArgs.model_json_schema(),
         "strict": True,
@@ -48,6 +50,7 @@ TOOLS = [
 
 SEARCH_LIMIT = 5
 SHIPMENT_LIMIT = 10
+DELIVERY_TIMEZONE = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
 def search_purchases(user_id: UUID, query: str) -> dict:
@@ -83,7 +86,13 @@ def search_purchases(user_id: UUID, query: str) -> dict:
 
 def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
     statement = (
-        select(Shipment.status, Shipment.carrier, Shipment.shipped_on, Shipment.delivered_on)
+        select(
+            Shipment.status,
+            Shipment.carrier,
+            Shipment.shipped_on,
+            Shipment.delivered_on,
+            Shipment.expected_delivery_on,
+        )
         .where(Shipment.purchase_id == purchase_id)
         .order_by(Shipment.created_at.desc(), Shipment.id.desc())
         .limit(SHIPMENT_LIMIT + 1)
@@ -92,6 +101,7 @@ def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
         require_owned_purchase(session, purchase_id, user_id)
         rows = session.execute(statement).mappings().all()
 
+    today = datetime.now(DELIVERY_TIMEZONE).date()
     return {
         "shipments": [
             {
@@ -99,6 +109,13 @@ def get_shipments(user_id: UUID, purchase_id: UUID) -> dict:
                 "carrier": row.carrier,
                 "shipped_on": row.shipped_on.isoformat() if row.shipped_on else None,
                 "delivered_on": row.delivered_on.isoformat() if row.delivered_on else None,
+                "expected_delivery_on": (
+                    row.expected_delivery_on.isoformat() if row.expected_delivery_on else None
+                ),
+                "is_overdue": (
+                    row.status != "delivered" and row.expected_delivery_on < today
+                    if row.expected_delivery_on else None
+                ),
             }
             for row in rows[:SHIPMENT_LIMIT]
         ],

@@ -76,6 +76,11 @@ function ShipmentList({ purchaseId, accessToken }) {
                   Shipped <time dateTime={shipment.shipped_on}>{formatDate(shipment.shipped_on)}</time>
                 </p>
               )}
+              {shipment.expected_delivery_on && (
+                <p className="text-stone-700">
+                  Expected delivery <time dateTime={shipment.expected_delivery_on}>{formatDate(shipment.expected_delivery_on)}</time>
+                </p>
+              )}
               {shipment.delivered_on && (
                 <p className="text-stone-700">
                   Delivered <time dateTime={shipment.delivered_on}>{formatDate(shipment.delivered_on)}</time>

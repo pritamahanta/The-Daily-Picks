@@ -25,6 +25,7 @@ class ShipmentDetails(BaseModel):
     carrier: TrackingText | None = None
     tracking_number: TrackingText | None = None
     tracking_url: HttpUrl | None = None
+    expected_delivery_on: date | None = None
     shipped_on: date | None = None
     delivered_on: date | None = None
 
@@ -78,6 +79,7 @@ class ShipmentResponse(BaseModel):
     carrier: str | None
     tracking_number: str | None
     tracking_url: str | None
+    expected_delivery_on: date | None
     shipped_on: date | None
     delivered_on: date | None
     created_at: datetime

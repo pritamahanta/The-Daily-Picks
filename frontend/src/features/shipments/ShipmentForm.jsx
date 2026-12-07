@@ -15,6 +15,7 @@ export default function ShipmentForm({ accessToken, purchaseId, shipment, onCanc
       carrier: fields.get('carrier').trim() || null,
       tracking_number: fields.get('tracking_number').trim() || null,
       tracking_url: fields.get('tracking_url').trim() || null,
+      expected_delivery_on: fields.get('expected_delivery_on') || null,
       shipped_on: fields.get('shipped_on') || null,
       delivered_on: fields.get('delivered_on') || null,
     }
@@ -72,6 +73,16 @@ export default function ShipmentForm({ accessToken, purchaseId, shipment, onCanc
         <label className="grid gap-2 font-medium">
           Tracking link (optional)
           <input name="tracking_url" type="url" className="account-input" defaultValue={shipment?.tracking_url ?? ''} maxLength={2048} />
+        </label>
+        <label className="grid min-w-0 gap-2 font-medium">
+          Expected delivery date (optional)
+          <input
+            name="expected_delivery_on"
+            type="date"
+            className="account-input min-w-0"
+            defaultValue={shipment?.expected_delivery_on ?? ''}
+            max="9999-12-31"
+          />
         </label>
         {status !== 'pending' && (
           <label className="grid min-w-0 gap-2 font-medium">

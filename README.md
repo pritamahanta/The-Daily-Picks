@@ -86,3 +86,5 @@ Sign in to the app, open **Ask**, and enter a question about a saved order. For 
 ```
 
 On the **Ask** page, you can answer a clarification or ask a follow-up. The model receives your current question, up to four recent exchanges, and the purchase and shipment summaries it requests. **New conversation** clears the thread. The app keeps the thread in memory while the Ask page is open. The tools read saved records for the signed-in account. They do not contact the carrier or send email.
+
+To check whether a package is overdue, add an **Expected delivery date** under **Purchases → View shipments** and ask about that order. A shipment is overdue once the saved expected date has passed in India Standard Time and the shipment still has a pending or shipped status.
