@@ -13,6 +13,7 @@ from app.current_user import router as current_user_router
 from app.database import get_engine
 from app.login import router as login_router
 from app.purchases.routes import router as purchases_router
+from app.refunds.routes import router as refunds_router
 from app.registration import router as registration_router
 from app.shipments.routes import router as shipments_router
 from app.stores.routes import router as stores_router
@@ -29,6 +30,7 @@ app.include_router(current_user_router)
 app.include_router(stores_router)
 app.include_router(purchases_router)
 app.include_router(shipments_router)
+app.include_router(refunds_router)
 
 
 @app.exception_handler(RequestValidationError)
