@@ -1,4 +1,7 @@
-"""Run one background receipt sync pass for opted-in accounts."""
+"""Run Gmail receipt sync for opted-in accounts."""
+
+from argparse import ArgumentParser
+from time import sleep
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -40,10 +43,39 @@ def main() -> int:
     print(
         f"Gmail sync checked {len(accounts)} opted-in accounts. "
         f"Added {added}, already present {already_present}, skipped {skipped}, "
-        f"deferred {deferred}, failed {failed}."
+        f"deferred {deferred}, failed {failed}.",
+        flush=True,
     )
     return int(failed > 0)
 
 
+def cli() -> int:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--interval-minutes", type=int,
+        help="Run immediately, then wait this many minutes between passes. Omit for one pass.",
+    )
+    interval = parser.parse_args().interval_minutes
+    if interval is None:
+        return main()
+    if interval < 1:
+        parser.error("--interval-minutes must be positive")
+    if gmail_config() is None:
+        print("Gmail is not configured.")
+        return 1
+
+    print(f"Gmail receipt sync is running with a {interval}-minute wait between passes.", flush=True)
+    try:
+        while True:
+            try:
+                main()
+            except SQLAlchemyError:
+                print("Could not query the receipt sync database. Retrying next pass.", flush=True)
+            sleep(interval * 60)
+    except KeyboardInterrupt:
+        print("Gmail receipt sync stopped.", flush=True)
+        return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli())
