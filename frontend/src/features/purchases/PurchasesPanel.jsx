@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PurchaseForm from './PurchaseForm.jsx'
 import { listPurchases } from './purchasesApi.js'
 
 const PAGE_SIZE = 10
@@ -59,6 +60,8 @@ export default function PurchasesPanel({ accessToken }) {
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [formOpen, setFormOpen] = useState(false)
+  const [savedMessage, setSavedMessage] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -99,9 +102,38 @@ export default function PurchasesPanel({ accessToken }) {
     setLoadAttempt((previous) => previous + 1)
   }
 
+  function purchaseSaved() {
+    setFormOpen(false)
+    setSavedMessage('Purchase saved.')
+    openPage(0)
+    setLoadAttempt((previous) => previous + 1)
+  }
+
   return (
     <section className="mt-9 border-t border-stone-300 pt-7" aria-labelledby="purchases-heading">
-      <h3 id="purchases-heading" className="text-xl font-medium">Purchase history</h3>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 id="purchases-heading" className="text-xl font-medium">Purchase history</h3>
+        {!formOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              setSavedMessage('')
+              setFormOpen(true)
+            }}
+            className="text-sm font-medium underline underline-offset-4"
+          >
+            Add purchase
+          </button>
+        )}
+      </div>
+      {formOpen && (
+        <PurchaseForm
+          accessToken={accessToken}
+          onCancel={() => setFormOpen(false)}
+          onSaved={purchaseSaved}
+        />
+      )}
+      {savedMessage && <p role="status" className="mt-4 text-sm text-stone-700">{savedMessage}</p>}
       {error && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
           <p role="alert" className="text-red-800">{error}</p>
