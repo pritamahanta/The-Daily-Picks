@@ -141,3 +141,5 @@ In **Gmail receipt access**, click **Check connection** to see the latest backgr
 ## Preview Gmail shipment updates
 
 After granting receipt access, open **Receipt inbox → Gmail receipt access** and click **Check shipment emails**. The app checks up to 20 recent shipment notices from the last 30 days and returns suggestions only when the sender display name and order number match exactly one saved purchase. Verify the original email, then use **View shipments** on the match to add or edit a shipment. Previewing makes no changes to purchases or shipments.
+
+For cancellation and refund notices, authorize with an app access token in Swagger and run **POST /api/gmail/preview-refund-updates**. The same matching rules apply. A retailer-reported refund can still be in transit to the payment method. Verify that it arrived before confirming a refund in the app. Previewing makes no changes to purchases, refunds, or spending.
