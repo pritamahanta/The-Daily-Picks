@@ -3,19 +3,27 @@ import { askOrderQuestion } from './assistantApi.js'
 
 const errorMessages = {
   401: 'Sign in again to ask about your orders.',
-  422: 'Enter a question of up to 1,000 characters.',
+  422: 'Could not read this question. Edit it or start a new conversation.',
   503: 'The order assistant is unavailable right now.',
 }
 const lookupError = 'Could not finish the order lookup. Try again.'
 
 export default function AskPanel({ accessToken }) {
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
+  const [turns, setTurns] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const activeRequest = useRef(null)
+  const questionField = useRef(null)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
+
+  function resetConversation() {
+    setTurns([])
+    setQuestion('')
+    setError('')
+    questionField.current?.focus()
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -25,10 +33,13 @@ export default function AskPanel({ accessToken }) {
     const controller = new AbortController()
     activeRequest.current = controller
     setLoading(true)
-    setAnswer('')
     setError('')
+    const previousTurns = turns.slice(-4).map(({ question, answer }) => ({
+      question,
+      answer: Array.from(answer).slice(0, 6000).join(''),
+    }))
     try {
-      const response = await askOrderQuestion(accessToken, text, controller.signal)
+      const response = await askOrderQuestion(accessToken, text, previousTurns, controller.signal)
       if (controller.signal.aborted) return
       if (!response.ok) {
         setError(errorMessages[response.status] ?? lookupError)
@@ -36,7 +47,10 @@ export default function AskPanel({ accessToken }) {
       }
       const result = await response.json()
       if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('Missing answer')
-      if (!controller.signal.aborted) setAnswer(result.answer)
+      if (!controller.signal.aborted) {
+        setTurns((previous) => [...previous, { question: text, answer: result.answer.trim() }])
+        setQuestion('')
+      }
     } catch {
       if (!controller.signal.aborted) setError(lookupError)
     } finally {
@@ -47,11 +61,27 @@ export default function AskPanel({ accessToken }) {
 
   return (
     <>
+      <div role="log" aria-label="Conversation">
+        {turns.length > 0 && (
+          <ol className="mb-6 grid gap-4">
+            {turns.map(({ question, answer }, index) => (
+              <li key={index} className="min-w-0 space-y-2">
+                <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{question}</p>
+                <p className="whitespace-pre-wrap wrap-anywhere border border-stone-300 bg-[#f1eee7] p-4 text-sm leading-relaxed sm:p-5">
+                  {answer}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
       <form className="grid gap-4" onSubmit={submit} aria-busy={loading}>
         <label htmlFor="order-question" className="text-sm font-medium">
           Ask about an order
         </label>
         <textarea
+          ref={questionField}
           id="order-question"
           className="account-input min-w-0 resize-y py-3"
           rows={3}
@@ -61,28 +91,34 @@ export default function AskPanel({ accessToken }) {
           onChange={(event) => setQuestion(event.target.value)}
           readOnly={loading}
           aria-describedby="order-question-details"
-          placeholder="What’s the latest update on my hoodie order?"
+          placeholder={turns.length ? 'Ask a follow-up' : 'What’s the latest update on my hoodie order?'}
         />
         <p id="order-question-details" className="text-sm text-stone-700">
-          OpenAI uses your question and relevant saved order details to generate the answer.
+          OpenAI uses your question, recent replies, and relevant saved order details to generate the answer.
         </p>
-        <button
-          type="submit"
-          disabled={loading || !question.trim()}
-          className="min-h-12 w-fit bg-stone-950 px-5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-60"
-        >
-          Ask
-        </button>
+        <div className="flex flex-wrap items-center gap-4">
+          <button
+            type="submit"
+            disabled={loading || !question.trim()}
+            className="min-h-12 bg-stone-950 px-5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-60"
+          >
+            Ask
+          </button>
+          {turns.length > 0 && (
+            <button
+              type="button"
+              onClick={resetConversation}
+              disabled={loading}
+              className="min-h-12 text-sm underline underline-offset-4 disabled:opacity-60"
+            >
+              New conversation
+            </button>
+          )}
+        </div>
       </form>
 
       {loading && <p role="status" className="mt-5 text-sm text-stone-700">Checking your orders…</p>}
       {error && <p role="alert" className="mt-5 text-sm text-red-800">{error}</p>}
-      {answer && (
-        <section aria-labelledby="order-answer-heading" className="mt-6 min-w-0 border border-stone-300 bg-[#f1eee7] p-4 sm:p-5">
-          <h2 id="order-answer-heading" className="text-sm font-semibold">Answer</h2>
-          <p role="status" className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed">{answer}</p>
-        </section>
-      )}
     </>
   )
 }

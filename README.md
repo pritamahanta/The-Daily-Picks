@@ -85,4 +85,4 @@ Sign in to the app, open **Ask**, and enter a question about a saved order. For 
 {"question":"What is the latest shipment status for order ORDER-1234?"}
 ```
 
-The model receives the question and the purchase and shipment summaries it requests. Each question runs independently. The tools read saved records for the signed-in account. They do not contact the carrier or send email.
+On the **Ask** page, you can answer a clarification or ask a follow-up. The model receives your current question, up to four recent exchanges, and the purchase and shipment summaries it requests. **New conversation** clears the thread. The app keeps the thread in memory while the Ask page is open. The tools read saved records for the signed-in account. They do not contact the carrier or send email.

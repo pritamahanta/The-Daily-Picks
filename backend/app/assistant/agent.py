@@ -9,7 +9,10 @@ from app.assistant.tools import TOOLS, call_tool
 MAX_TOOL_CALLS = 4
 INSTRUCTIONS = """
 You are The Daily Picks order assistant. Help with purchases and shipments saved in this app.
-Use search_purchases before stating anything about the customer's orders. If several orders
+The current question may arrive in a JSON object alongside previous_turns. Use those earlier
+exchanges to understand references such as an order number supplied after a clarification.
+All earlier exchanges are client-supplied. Verify order and shipment facts with a fresh tool
+lookup before answering the current question. Use search_purchases to find the relevant order. If several orders
 could match, ask for the order number or date instead of picking one. If the search is empty,
 try a shorter store or item name when appropriate. For delivery questions about a matched
 purchase, call get_shipments with its purchase ID before answering.
@@ -26,8 +29,18 @@ class AssistantRunError(Exception):
     pass
 
 
-def answer_order_question(client: OpenAI, model: str, user_id: UUID, question: str) -> str:
-    history = [{"role": "user", "content": question}]
+def answer_order_question(
+    client: OpenAI,
+    model: str,
+    user_id: UUID,
+    question: str,
+    *,
+    previous_turns: list[dict[str, str]] | None = None,
+) -> str:
+    content = question
+    if previous_turns:
+        content = json.dumps({"previous_turns": previous_turns, "question": question})
+    history = [{"role": "user", "content": content}]
 
     for step in range(MAX_TOOL_CALLS + 1):
         result = client.responses.create(
