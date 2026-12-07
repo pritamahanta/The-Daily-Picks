@@ -1,14 +1,16 @@
+from functools import lru_cache
 import os
 from pathlib import Path
 from typing import Literal
 
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.assistant.routes import router as assistant_router
@@ -67,7 +69,7 @@ if frontend_origin:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[frontend_origin],
-        allow_methods=["GET", "POST", "PATCH"],
+        allow_methods=["GET", "POST", "PATCH", "PUT"],
         allow_headers=["Authorization"],
     )
 
@@ -77,14 +79,22 @@ def health() -> HealthResponse:
     return HealthResponse()
 
 
+@lru_cache(maxsize=1)
+def release_schema_heads() -> frozenset[str]:
+    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    return frozenset(ScriptDirectory(str(migrations)).get_heads())
+
+
 @app.get("/api/ready", response_model=HealthResponse)
 def ready() -> HealthResponse:
     try:
         with get_engine().connect() as connection:
-            connection.execute(text("SELECT 1"))
+            database_heads = frozenset(MigrationContext.configure(connection).get_current_heads())
     except SQLAlchemyError as error:
         raise HTTPException(status_code=503, detail="Database unavailable") from error
 
+    if database_heads != release_schema_heads():
+        raise HTTPException(status_code=503, detail="Database migrations do not match this release.")
     return HealthResponse()
 
 

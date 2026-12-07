@@ -39,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite to reach the sign-in page. The API health response is available at http://127.0.0.1:8000/api/health. Check the database connection at http://127.0.0.1:8000/api/ready.
+Open the URL printed by Vite to reach the sign-in page. Use http://127.0.0.1:8000/api/health to check that the API responds and http://127.0.0.1:8000/api/ready to check the database connection and migration version.
 
 To build the frontend for static hosting, run `npm run build` in `frontend`. If the frontend and API are deployed on different origins, set `VITE_API_BASE_URL` to the API origin before building and set `FRONTEND_ORIGIN` to the frontend origin on the API service. Use HTTPS origins without trailing slashes.
 
@@ -67,13 +67,16 @@ Open http://127.0.0.1:8000. On a container host, use the same image as a web ser
 
 The `render.yaml` Blueprint creates one Docker web service on Render's Free plan in Singapore. Use a separate hosted PostgreSQL database.
 
-1. Create a database for this beta. Put its direct, TLS-enabled connection string in the private environment file as `DATABASE_URL`. Build the image and run the migration command from the container section above against that database.
+1. Create a database for this beta. Copy `deploy/beta.env.example` to a private file outside the repo and set `DATABASE_URL` to the direct, TLS-enabled connection string. Build the image and run the migration command from the container section above against that database.
 2. Commit and push `render.yaml` and the application changes. In the [Render Dashboard](https://dashboard.render.com/), create a **Blueprint**, connect this repository, and supply the hosted `DATABASE_URL` when prompted. Render generates `AUTH_SECRET`.
-3. After deployment, open the service's HTTPS URL. Check `/api/ready` for `{"status":"ok"}`, then create a test account and sign in.
+3. After deployment, open the service's HTTPS URL. Check `/api/ready` for `{"status":"ok"}`, then create a test account and sign in. A migration mismatch keeps the new release unready until the database is at the expected revision.
+4. For hosted Gmail, add the hosted HTTPS URL ending in `/api/gmail/callback` to the Google OAuth client's authorized redirect URIs. Set the four `GMAIL_*` variables in the Render service environment using the same exact callback URL, then redeploy. For beta tests, use an account listed under **Test users** in Google Auth Platform. Test authorization, receipt import, review, and sign-out from the hosted app.
 
 For later releases, run migrations from the version being deployed before selecting **Manual Deploy → Deploy latest commit** on the Render service. Automatic code deploys are disabled so you can control this order. See the [Render Blueprint reference](https://render.com/docs/blueprint-spec) and [manual deployment docs](https://render.com/docs/deploys#manual-deploys).
 
 Render's Free web service sleeps after inactivity, so the first request can be slow. Configure live receipt forwarding separately by adding `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` in the service environment when the Postmark inbound domain and webhook are ready. See [Render Free service limits](https://render.com/docs/free).
+
+Run Gmail sync separately from the web service. For a beta, the worker can run from a trusted machine with the hosted database URL and the same Gmail configuration, including the same token key. Run `python -m app.gmail.sync_receipts --interval-minutes 15` from `backend/`. If you want Render to run the job, create a separately billed Docker cron job with the same configuration and override its Docker Command to `python -m app.gmail.sync_receipts` for one pass per scheduled run. See [Render cron jobs](https://render.com/docs/cronjobs).
 
 ## Order assistant
 
