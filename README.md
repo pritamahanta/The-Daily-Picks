@@ -126,6 +126,6 @@ After granting access, click **Import recent receipts**. The app checks up to 20
 
 ## Run a Gmail receipt sync pass
 
-Sync is off for existing and new connections until the user opts in. After granting receipt access, sign in through Swagger and use **PUT /api/gmail/receipt-sync** with `{"enabled": true}`. To opt out, submit `{"enabled": false}` or disconnect Gmail.
+Sync is off for existing and new connections until the user opts in. After granting receipt access, open **Receipt inbox → Gmail receipt access** and toggle **Automatic receipt sync**. Toggle it off or disconnect Gmail to opt out.
 
 From `backend/`, with the same environment settings as the API, run `python -m app.gmail.sync_receipts`. It makes one pass for opted-in accounts using the same receipt search and deduplication as manual import. Imported drafts appear under **To review**. An external scheduler can run this command periodically.

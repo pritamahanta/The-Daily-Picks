@@ -37,7 +37,36 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
 
   function checkConnection() {
     setNotice(null)
+    setConnection(null)
+    onConnectionChange?.(null)
     setRefresh((previous) => previous + 1)
+  }
+
+  async function toggleReceiptSync() {
+    setAction('sync')
+    setNotice(null)
+    try {
+      const response = await gmailRequest(accessToken, 'receipt-sync', {
+        method: 'PUT',
+        body: { enabled: !connection.receipt_sync_enabled },
+      })
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        setNotice({
+          error: true,
+          text: typeof data?.detail === 'string' ? data.detail : 'Could not update receipt sync.',
+        })
+        return
+      }
+      const { enabled } = await response.json()
+      const updated = { ...connection, receipt_sync_enabled: enabled }
+      setConnection(updated)
+      onConnectionChange?.(updated)
+    } catch {
+      setNotice({ error: true, text: 'Could not confirm the receipt sync change. Check the connection.' })
+    } finally {
+      setAction('')
+    }
   }
 
   async function connect() {
@@ -104,6 +133,23 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
       )}
       {receiptAccess && allowed && (
         <p className="wrap-anywhere text-stone-700">Receipt access granted for {connection.email}.</p>
+      )}
+      {receiptAccess && allowed && connection.configured && typeof connection.receipt_sync_enabled === 'boolean' && (
+        <div className="space-y-2 border-t border-stone-300 pt-3">
+          <p className="text-stone-700">Background receipts appear here for review when the sync job runs.</p>
+          <button
+            type="button"
+            onClick={toggleReceiptSync}
+            disabled={!!action || disabled}
+            aria-pressed={connection.receipt_sync_enabled}
+            className="underline underline-offset-4 disabled:opacity-60"
+          >
+            Automatic receipt sync
+          </button>
+          <span className="ml-2 text-stone-700" role="status">
+            {action === 'sync' ? 'Saving…' : connection.receipt_sync_enabled ? 'On' : 'Off'}
+          </span>
+        </div>
       )}
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </div>
