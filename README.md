@@ -101,3 +101,18 @@ On the **Ask** page, you can answer a clarification or ask a follow-up. The mode
 To check whether a package is overdue, add an **Expected delivery date** under **Purchases → View shipments** and ask about that order. A shipment is overdue once the saved expected date has passed in India Standard Time and the shipment still has a pending or shipped status.
 
 Ask can also prepare a support email for an overdue shipment. Try **"If order ORDER-1234 is overdue, draft a delivery update email."** The order needs a saved order number and an overdue shipment. Review and edit the draft in **Ask**, then copy it to your email client.
+
+## Gmail sending setup
+
+In Google Cloud, enable the Gmail API and create a **Web application** OAuth client. Add the Google account you will test with to the consent screen's test users. Add `http://127.0.0.1:8000/api/gmail/callback` as an authorized redirect URI for local development.
+
+Set these backend environment variables and restart the backend after running the migrations:
+
+```dotenv
+GMAIL_CLIENT_ID='your-OAuth-client-ID'
+GMAIL_CLIENT_SECRET='your-OAuth-client-secret'
+GMAIL_REDIRECT_URI='http://127.0.0.1:8000/api/gmail/callback'
+GMAIL_TOKEN_KEY='your-generated-Fernet-key'
+```
+
+Generate the token encryption key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep the same key for existing Gmail connections. Use the exact deployed HTTPS callback URL for a hosted backend. The Gmail consent screen requests permission to send messages and identify the connected account. Start with test users before making the integration public. See [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server).

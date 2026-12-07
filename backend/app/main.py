@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.assistant.routes import router as assistant_router
 from app.current_user import router as current_user_router
 from app.database import get_engine
+from app.gmail.routes import router as gmail_router
 from app.login import router as login_router
 from app.purchases.routes import router as purchases_router
 from app.receipts.addresses import router as receipt_addresses_router
@@ -41,6 +42,7 @@ app.include_router(receipt_addresses_router)
 app.include_router(receipt_inbox_router)
 app.include_router(postmark_router)
 app.include_router(assistant_router)
+app.include_router(gmail_router)
 
 
 @app.exception_handler(RequestValidationError)
