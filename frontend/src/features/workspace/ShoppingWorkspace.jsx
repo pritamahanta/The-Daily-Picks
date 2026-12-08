@@ -13,36 +13,48 @@ import StoresPanel from '../stores/StoresPanel.jsx'
 import ShoppingHeader from './ShoppingHeader.jsx'
 import useShoppingLocation from './useShoppingLocation.js'
 
-const pages = [
+const primaryPages = [
   { href: '#/', label: 'Home' },
   { href: '#/explore', label: 'Explore' },
-  { href: '#/overview', label: 'Overview' },
-  { href: '#/purchases', label: 'Purchases' },
-  { href: '#/receipts', label: 'Receipt inbox' },
-  { href: '#/stores', label: 'My Stores' },
-  { href: '#/preferences', label: 'Preferences' },
+  { href: '#/orders', label: 'Orders' },
+  { href: '#/history', label: 'History' },
   { href: '#/ask', label: 'Ask' },
 ]
 
+const pages = [
+  ...primaryPages,
+  { href: '#/receipts', label: 'Receipt inbox', parent: '#/orders' },
+  { href: '#/stores', label: 'My Stores', parent: '#/explore' },
+  { href: '#/preferences', label: 'Preferences', parent: '#/explore' },
+  { href: '#/saved', label: 'Saved items', parent: '#/explore' },
+]
+
 const homeLinks = [
-  { href: '#/stores', title: 'Saved stores', detail: 'Open your favorite retailers.' },
-  { href: '#/receipts?view=pending', title: 'Receipt inbox', detail: 'Import and review your order emails.' },
+  { href: '#/orders', title: 'Track orders', detail: 'Check shipments and pending refunds.' },
+  { href: '#/history', title: 'Purchase history', detail: 'Review completed orders and monthly spending.' },
   { href: '#/ask', title: 'Ask about an order', detail: 'Check delivery status or draft a support email.' },
 ]
 
-const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores'].includes(href))
-const savedPage = { href: '#/saved', label: 'Saved items' }
+function resolvePath(path, view) {
+  if (path === '#/purchases') return view === 'active' ? '#/orders' : '#/history'
+  if (path === '#/overview') return '#/history'
+  if (path === '#/collections') return '#/saved'
+  return path
+}
 
 export default function ShoppingWorkspace({ session, onSignOut }) {
   const { path, query } = useShoppingLocation()
-  const page = path === savedPage.href || path === '#/collections'
-    ? savedPage
-    : (pages.find(({ href }) => href === path) ?? pages[0])
+  const view = query.get('view')
+  const page = pages.find(({ href }) => href === resolvePath(path, view)) ?? pages[0]
   const home = page.href === '#/'
+  const orders = page.href === '#/orders'
+  const history = page.href === '#/history'
+  const showAll = path === '#/purchases' || view === 'all'
+  const historyLink = 'pb-2 aria-[current=page]:border-b-2 aria-[current=page]:font-medium'
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
   const [receiptVersion, setReceiptVersion] = useState(0)
-  const { accessToken, user } = session
+  const { accessToken } = session
   const receiptRefreshKey = `${purchaseVersion}:${receiptVersion}`
 
   useEffect(() => {
@@ -57,8 +69,8 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   return (
     <>
       <ShoppingHeader
-        links={home ? homePages : pages}
-        active={page === savedPage ? '#/explore' : page.href}
+        links={primaryPages}
+        active={page.parent ?? page.href}
         overlay={home}
         onSignOut={onSignOut}
         searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}
@@ -84,26 +96,32 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             <h1 ref={heading} tabIndex={-1} id="page-heading" className="font-serif text-5xl leading-none tracking-[-0.055em] sm:text-7xl">
               {page.label}
             </h1>
-            {page.href === '#/overview' && <p className="wrap-anywhere text-sm text-stone-700">{user.email}</p>}
+            {orders && (
+              <a href="#/receipts" className="text-sm font-medium underline underline-offset-4">Receipt inbox</a>
+            )}
           </div>
-          {page.href === '#/overview' && (
-            <>
-              <a href="#/purchases?view=active" className="mb-5 inline-block text-sm font-medium underline underline-offset-4">
-                View active orders
-              </a>
-              <div className="grid items-start gap-4 md:grid-cols-[1.3fr_1fr] md:gap-6">
-                <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
-                <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
-              </div>
-            </>
+          {orders && (
+            <div className="grid gap-7">
+              <PurchasesPanel accessToken={accessToken} view="active" refreshKey={purchaseVersion} onPurchaseChanged={purchaseChanged} />
+              <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
+            </div>
           )}
-          {page.href === '#/purchases' && (
-            <PurchasesPanel
-              accessToken={accessToken}
-              activeOnly={query.get('view') === 'active'}
-              refreshKey={purchaseVersion}
-              onPurchaseChanged={purchaseChanged}
-            />
+          {history && (
+            <div className="grid gap-7">
+              <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
+              <div>
+                <nav aria-label="History views" className="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 text-sm">
+                  <a href="#/history" aria-current={showAll ? undefined : 'page'} className={historyLink}>Completed</a>
+                  <a href="#/history?view=all" aria-current={showAll ? 'page' : undefined} className={historyLink}>All purchases</a>
+                </nav>
+                <PurchasesPanel
+                  accessToken={accessToken}
+                  view={showAll ? 'all' : 'completed'}
+                  refreshKey={purchaseVersion}
+                  onPurchaseChanged={purchaseChanged}
+                />
+              </div>
+            </div>
           )}
           {page.href === '#/receipts' && (
             <ReceiptInbox
@@ -115,7 +133,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             />
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
-          {page === savedPage && <SavedProductsPanel accessToken={accessToken} />}
+          {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
           {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>

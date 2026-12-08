@@ -17,6 +17,7 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
         {accessToken && (
           <div className="flex flex-wrap gap-4 text-sm">
             <a href="#/saved" className="underline underline-offset-4">Saved items</a>
+            <a href="#/stores" className="underline underline-offset-4">My Stores</a>
             <a href="#/preferences" className="underline underline-offset-4">Shopping preferences</a>
           </div>
         )}
@@ -31,9 +32,11 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
       ) : (
         <div className="rounded-md bg-[#eee8de] px-5 py-6 text-sm">
           <p>{accessToken ? 'Search for a product across your saved stores.' : 'Sign in to search across your saved stores.'}</p>
-          <a href={accessToken ? '#/stores' : '#/sign-in'} className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
-            {accessToken ? 'Open My Stores' : 'Sign in to Explore'}
-          </a>
+          {!accessToken && (
+            <a href="#/sign-in" className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
+              Sign in to Explore
+            </a>
+          )}
         </div>
       )}
     </main>

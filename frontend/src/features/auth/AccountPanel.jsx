@@ -13,7 +13,10 @@ const guestLinks = [
   { href: '#/sign-in', label: 'Sign in' },
 ]
 
-const privatePages = new Set(['#/overview', '#/purchases', '#/receipts', '#/stores', '#/collections', '#/preferences', '#/ask'])
+const privatePages = new Set([
+  '#/orders', '#/history', '#/overview', '#/purchases', '#/receipts',
+  '#/stores', '#/saved', '#/collections', '#/preferences', '#/ask',
+])
 
 export default function AccountPanel() {
   const [session, setSession] = useState(null)

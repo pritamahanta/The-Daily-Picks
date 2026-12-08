@@ -30,7 +30,7 @@ function OrderStatus({ purchase }) {
   )
 }
 
-function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged }) {
+function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged, showStatus }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -43,7 +43,7 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged 
         <time dateTime={purchase.purchased_on}>{formatDate(purchase.purchased_on)}</time>
         {purchase.order_number && <> · Order {purchase.order_number}</>}
       </p>
-      {onOrderChanged && <OrderStatus purchase={purchase} />}
+      {showStatus && <OrderStatus purchase={purchase} />}
       {purchase.items.length > 0 && (
         <details className="mt-3 text-sm">
           <summary className="w-fit cursor-pointer underline underline-offset-4">
@@ -71,7 +71,9 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged 
   )
 }
 
-function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }) {
+function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
+  const activeOnly = view === 'active'
+  const showAll = view === 'all'
   const [offset, setOffset] = useState(0)
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
@@ -88,7 +90,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
           limit: PAGE_SIZE + 1,
           offset,
           signal: controller.signal,
-          activeOnly,
+          view,
         })
         if (controller.signal.aborted) return
         if (response.status === 401) {
@@ -99,7 +101,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
 
         const rows = await response.json()
         if (!controller.signal.aborted) {
-          if (activeOnly && offset > 0 && rows.length === 0) {
+          if (offset > 0 && rows.length === 0) {
             setPurchases(null)
             setOffset(offset - PAGE_SIZE)
             return
@@ -114,7 +116,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
 
     load()
     return () => controller.abort()
-  }, [accessToken, offset, loadAttempt, refreshKey, activeOnly])
+  }, [accessToken, offset, loadAttempt, refreshKey, view])
 
   function openPage(nextOffset) {
     setError('')
@@ -140,12 +142,15 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
 
   let emptyMessage = offset === 0 ? 'No purchases yet.' : 'No purchases on this page.'
   if (activeOnly) emptyMessage = 'No shipments or refunds in progress.'
+  if (view === 'completed') emptyMessage = 'No completed orders recorded yet.'
 
   return (
     <section aria-labelledby="purchases-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="purchases-heading" className="text-lg font-medium">{activeOnly ? 'Active orders' : 'Purchase history'}</h2>
-        {!activeOnly && !formOpen && (
+        <h2 id="purchases-heading" className="text-lg font-medium">
+          {activeOnly ? 'In progress' : showAll ? 'All purchases' : 'Completed orders'}
+        </h2>
+        {showAll && !formOpen && (
           <button
             type="button"
             onClick={() => {
@@ -189,7 +194,8 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
               purchase={purchase}
               accessToken={accessToken}
               onSpendingChanged={onPurchaseChanged}
-              onOrderChanged={activeOnly ? reloadPurchases : undefined}
+              onOrderChanged={showAll ? undefined : reloadPurchases}
+              showStatus={activeOnly}
             />
           ))}
         </ul>
@@ -218,16 +224,6 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }
   )
 }
 
-export default function PurchasesPanel({ activeOnly, ...listProps }) {
-  const viewLink = 'pb-2 aria-[current=page]:border-b-2 aria-[current=page]:font-medium'
-
-  return (
-    <>
-      <nav aria-label="Purchase views" className="mb-5 flex gap-5 border-b border-stone-300 text-sm">
-        <a href="#/purchases" aria-current={activeOnly ? undefined : 'page'} className={viewLink}>All purchases</a>
-        <a href="#/purchases?view=active" aria-current={activeOnly ? 'page' : undefined} className={viewLink}>Active orders</a>
-      </nav>
-      <PurchaseList key={activeOnly ? 'active' : 'all'} activeOnly={activeOnly} {...listProps} />
-    </>
-  )
+export default function PurchasesPanel({ view, ...listProps }) {
+  return <PurchaseList key={view} view={view} {...listProps} />
 }

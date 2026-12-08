@@ -96,6 +96,12 @@ Open **Preferences** to set a usual per-item budget and favorite fits, colors, a
 
 Apply migration `0020` with `python -m alembic upgrade head` against the app's database before deploying this release.
 
+## Orders and history
+
+**Orders** shows purchases with a shipment in progress or a pending refund. Open **Receipt inbox** from Orders to connect Gmail or review order emails.
+
+**History** shows recorded monthly spending after confirmed refunds and lists delivered or fully refunded orders with no active updates. Use **All purchases** to find any recorded purchase, including ones with no shipment yet. Monthly spending is grouped by purchase month and covers all recorded purchases.
+
 ## Order assistant
 
 Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).
@@ -119,7 +125,7 @@ Sign in to the app, open **Ask**, and enter a question about a saved order. For 
 
 On the **Ask** page, you can answer a clarification or ask a follow-up. The model receives your current question, up to four recent exchanges, and the purchase and shipment summaries it requests. **New conversation** clears the thread. The app keeps the thread in memory while the Ask page is open. The tools read saved records for the signed-in account. They do not contact the carrier or send email.
 
-To check whether a package is overdue, add an **Expected delivery date** under **Purchases → View shipments** and ask about that order. A shipment is overdue once the saved expected date has passed in India Standard Time and the shipment still has a pending or shipped status.
+To check whether a package is overdue, open **View shipments** on the order and check its **Expected delivery date**. If you need to add the first shipment, find the purchase under **History → All purchases**. In Ask, a shipment is overdue once the saved expected date has passed in India Standard Time and the shipment still has a pending or shipped status.
 
 Ask can also prepare a support email for an overdue shipment. Try **"If order ORDER-1234 is overdue, draft a delivery update email."** The order needs a saved order number and an overdue shipment. Review and edit the draft in **Ask**, then copy it to your email client.
 

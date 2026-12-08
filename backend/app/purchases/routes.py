@@ -23,6 +23,25 @@ from app.shipments.models import Shipment
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
 _RECENT_FIRST = (Purchase.purchased_on.desc(), Purchase.created_at.desc(), Purchase.id.desc())
+_OPEN_SHIPMENT = Shipment.status.in_(("pending", "shipped"))
+_PENDING_REFUND = Refund.status == "pending"
+
+
+def has_active_updates():
+    return or_(
+        select(Shipment.id).where(Shipment.purchase_id == Purchase.id, _OPEN_SHIPMENT).exists(),
+        select(Refund.id).where(Refund.purchase_id == Purchase.id, _PENDING_REFUND).exists(),
+    )
+
+
+def is_completed():
+    delivered = select(Shipment.id).where(
+        Shipment.purchase_id == Purchase.id, Shipment.status == "delivered",
+    ).exists()
+    refunded = select(func.sum(Refund.amount_minor)).where(
+        Refund.purchase_id == Purchase.id, Refund.status == "confirmed",
+    ).scalar_subquery()
+    return ~has_active_updates() & or_(delivered, refunded >= Purchase.total_minor)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -42,6 +61,7 @@ def list_purchases(
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    completed_only: bool = False,
 ) -> list[PurchaseResponse]:
     statement = (
         select(Purchase)
@@ -51,6 +71,8 @@ def list_purchases(
         .limit(limit)
         .offset(offset)
     )
+    if completed_only:
+        statement = statement.where(is_completed())
 
     with Session(get_engine()) as session:
         purchases = [
@@ -69,16 +91,11 @@ def list_active_purchases(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> list[ActivePurchaseResponse]:
-    open_shipment = Shipment.status.in_(("pending", "shipped"))
-    pending_refund = Refund.status == "pending"
     page = (
         select(Purchase.id)
         .where(
             Purchase.user_id == current_user.id,
-            or_(
-                select(Shipment.id).where(Shipment.purchase_id == Purchase.id, open_shipment).exists(),
-                select(Refund.id).where(Refund.purchase_id == Purchase.id, pending_refund).exists(),
-            ),
+            has_active_updates(),
         )
         .order_by(*_RECENT_FIRST)
         .limit(limit)
@@ -93,14 +110,14 @@ def list_active_purchases(
             func.min(Shipment.expected_delivery_on).label("earliest_delivery"),
         )
         .join(page, page.c.id == Shipment.purchase_id)
-        .where(open_shipment)
+        .where(_OPEN_SHIPMENT)
         .group_by(Shipment.purchase_id)
         .subquery()
     )
     refunds = (
         select(Refund.purchase_id, func.count().label("pending"))
         .join(page, page.c.id == Refund.purchase_id)
-        .where(pending_refund)
+        .where(_PENDING_REFUND)
         .group_by(Refund.purchase_id)
         .subquery()
     )

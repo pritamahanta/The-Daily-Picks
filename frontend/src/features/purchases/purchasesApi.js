@@ -1,8 +1,9 @@
 import { apiOrigin } from '../../apiOrigin.js'
 
-export function listPurchases(accessToken, { limit, offset, signal, activeOnly = false }) {
+export function listPurchases(accessToken, { limit, offset, signal, view }) {
   const query = new URLSearchParams({ limit, offset })
-  const path = activeOnly ? '/active' : ''
+  const path = view === 'active' ? '/active' : ''
+  if (view === 'completed') query.set('completed_only', 'true')
   return fetch(`${apiOrigin}/api/purchases${path}?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal,
