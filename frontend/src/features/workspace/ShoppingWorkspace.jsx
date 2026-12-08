@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AskPanel from '../assistant/AskPanel.jsx'
+import ExploreResults from '../explore/ExploreResults.jsx'
 import HomeHero from '../home/HomeHero.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
 import ReceiptReviewSummary from '../receipts/ReceiptReviewSummary.jsx'
 import StoresPanel from '../stores/StoresPanel.jsx'
+import ShoppingHeader from './ShoppingHeader.jsx'
+import useShoppingLocation from './useShoppingLocation.js'
 
 const pages = [
   { href: '#/', label: 'Home' },
+  { href: '#/explore', label: 'Explore' },
   { href: '#/overview', label: 'Overview' },
   { href: '#/purchases', label: 'Purchases' },
   { href: '#/receipts', label: 'Receipt inbox' },
@@ -22,19 +26,12 @@ const homeLinks = [
   { href: '#/ask', title: 'Ask about an order', detail: 'Check delivery status or draft a support email.' },
 ]
 
-function currentLocation() {
-  return window.location.hash
-}
-
-function subscribeToPageChange(notify) {
-  window.addEventListener('hashchange', notify)
-  return () => window.removeEventListener('hashchange', notify)
-}
+const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores'].includes(href))
 
 export default function ShoppingWorkspace({ session, onSignOut }) {
-  const location = useSyncExternalStore(subscribeToPageChange, currentLocation)
-  const [path, query] = location.split('?')
+  const { path, query } = useShoppingLocation()
   const page = pages.find(({ href }) => href === path) ?? pages[0]
+  const home = page.href === '#/'
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
   const [receiptVersion, setReceiptVersion] = useState(0)
@@ -52,33 +49,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
 
   return (
     <>
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 border-b border-stone-400/60 px-4 sm:px-10">
-        <nav aria-label="Shopping" className="flex min-w-0 flex-wrap gap-x-4 sm:gap-x-7">
-          {pages.map(({ href, label }) => (
-            <a
-              key={href}
-              href={href}
-              aria-current={page.href === href ? 'page' : undefined}
-              className="inline-flex min-h-11 items-center border-b-2 border-transparent text-sm font-medium text-stone-700 hover:text-[#853b32] aria-[current=page]:border-[#853b32] aria-[current=page]:text-[#853b32] sm:min-h-13"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="my-1 inline-flex min-h-11 shrink-0 items-center text-sm text-stone-700 underline-offset-4 hover:text-[#853b32] hover:underline"
-        >
-          Sign out
-        </button>
-      </div>
+      <ShoppingHeader links={home ? homePages : pages} active={page.href} overlay={home} onSignOut={onSignOut} />
 
-      {page.href === '#/' ? (
+      {home ? (
         <main aria-labelledby="home-heading">
-          <HomeHero headingRef={heading}>
-            <a href="#/purchases" className="home-action">View purchases</a>
-          </HomeHero>
+          <HomeHero headingRef={heading} />
           <nav aria-label="Home shortcuts" className="mx-auto grid max-w-7xl gap-px bg-stone-300 sm:grid-cols-3">
             {homeLinks.map(({ href, title, detail }) => (
               <a key={href} href={href} className="group block bg-[#f7f4ed] px-5 py-6 hover:bg-[#eee7db] sm:px-8 sm:py-8">
@@ -113,11 +88,12 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             <ReceiptInbox
               accessToken={accessToken}
               refreshKey={receiptRefreshKey}
-              pendingOnly={new URLSearchParams(query).get('view') === 'pending'}
+                pendingOnly={query.get('view') === 'pending'}
               onPurchaseImported={purchaseChanged}
               onInboxChanged={() => setReceiptVersion((version) => version + 1)}
             />
           )}
+          {page.href === '#/explore' && <ExploreResults term={query.get('q')?.trim().slice(0, 120)} />}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>

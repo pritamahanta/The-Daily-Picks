@@ -15,26 +15,46 @@
     @apply min-h-12 w-full border border-stone-400 bg-[#fffcf6] px-3 text-base font-normal;
   }
 
-  .home-hero {
-    min-height: clamp(28rem, 73svh, 52rem);
+  .home-photograph {
+    position: relative;
+    width: 100%;
+    min-height: 118svh;
+    aspect-ratio: 3 / 2;
+    background: #342620;
   }
 
-  .home-hero-shade {
-    background: linear-gradient(0deg, rgb(20 15 11 / 88%), rgb(20 15 11 / 55%) 31%, transparent 71%);
+  .home-photograph img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: var(--photo-position);
   }
 
-  @media (min-width: 48rem) {
-    .home-hero-shade {
-      background: linear-gradient(90deg, rgb(20 15 11 / 75%), rgb(20 15 11 / 30%) 42%, transparent 68%),
-        linear-gradient(0deg, rgb(20 15 11 / 35%), transparent 50%);
-    }
+  .shopping-header {
+    @apply sticky inset-x-0 top-0 z-20 bg-[#f7f4ed] text-[#24201c] shadow-[0_1px_0_#0002] transition-colors motion-reduce:transition-none;
   }
 
-  .home-action {
-    @apply inline-flex min-h-12 items-center bg-[#fff6e9] px-5 text-sm font-semibold text-[#24201c] hover:bg-[#ede0ce];
+  .shopping-header[data-home="true"] {
+    position: fixed;
   }
 
-  .home-action:focus-visible {
-    outline-color: #fff6e9;
+  .shopping-header[data-overlay="true"] {
+    @apply bg-transparent text-white shadow-none;
+    text-shadow: 0 1px 5px #000;
+    background-image: linear-gradient(180deg, rgb(20 15 11 / 54%), transparent);
+  }
+
+  .shopping-search {
+    @apply my-1 min-h-9 w-40 max-w-full min-w-0 border border-stone-400 px-2 text-sm placeholder:text-stone-600;
+  }
+
+  .shopping-header[data-overlay="true"] .shopping-search {
+    @apply border-white/55 bg-black/20 placeholder:text-white;
+  }
+
+  .shopping-header[data-overlay="true"] :focus-visible {
+    outline-color: white;
   }
 }
