@@ -85,14 +85,20 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             {page.href === '#/overview' && <p className="wrap-anywhere text-sm text-stone-700">{user.email}</p>}
           </div>
           {page.href === '#/overview' && (
-            <div className="grid items-start gap-4 md:grid-cols-[1.3fr_1fr] md:gap-6">
-              <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
-              <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
-            </div>
+            <>
+              <a href="#/purchases?view=active" className="mb-5 inline-block text-sm font-medium underline underline-offset-4">
+                View active orders
+              </a>
+              <div className="grid items-start gap-4 md:grid-cols-[1.3fr_1fr] md:gap-6">
+                <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
+                <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
+              </div>
+            </>
           )}
           {page.href === '#/purchases' && (
             <PurchasesPanel
               accessToken={accessToken}
+              activeOnly={query.get('view') === 'active'}
               refreshKey={purchaseVersion}
               onPurchaseChanged={purchaseChanged}
             />

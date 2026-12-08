@@ -4,7 +4,7 @@ import ShipmentForm from './ShipmentForm.jsx'
 import { statusLabels } from './shipmentStatus.js'
 import { listShipments } from './shipmentsApi.js'
 
-function ShipmentList({ purchaseId, accessToken }) {
+function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
   const [shipments, setShipments] = useState(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
@@ -15,6 +15,7 @@ function ShipmentList({ purchaseId, accessToken }) {
       ? rows.map((row) => row.id === saved.id ? saved : row)
       : [...rows, saved])
     setEditor(null)
+    onOrderChanged?.()
   }
 
   useEffect(() => {
@@ -131,13 +132,13 @@ function ShipmentList({ purchaseId, accessToken }) {
   )
 }
 
-export default function PurchaseShipments({ purchaseId, accessToken }) {
+export default function PurchaseShipments({ purchaseId, accessToken, onOrderChanged }) {
   const [open, setOpen] = useState(false)
 
   return (
     <details className="mt-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="w-fit cursor-pointer underline underline-offset-4">View shipments</summary>
-      {open && <ShipmentList purchaseId={purchaseId} accessToken={accessToken} />}
+      {open && <ShipmentList purchaseId={purchaseId} accessToken={accessToken} onOrderChanged={onOrderChanged} />}
     </details>
   )
 }

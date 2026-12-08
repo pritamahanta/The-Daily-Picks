@@ -3,13 +3,14 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.purchases.models import Purchase
 from app.purchases.schemas import (
+    ActivePurchaseResponse,
     CreatePurchaseRequest,
     CurrencySpending,
     MonthlySpendingResponse,
@@ -17,9 +18,11 @@ from app.purchases.schemas import (
 )
 from app.purchases.service import add_purchase
 from app.refunds.models import Refund
+from app.shipments.models import Shipment
 
 
 router = APIRouter(prefix="/api/purchases", tags=["purchases"])
+_RECENT_FIRST = (Purchase.purchased_on.desc(), Purchase.created_at.desc(), Purchase.id.desc())
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -44,7 +47,7 @@ def list_purchases(
         select(Purchase)
         .where(Purchase.user_id == current_user.id)
         .options(selectinload(Purchase.items))
-        .order_by(Purchase.purchased_on.desc(), Purchase.created_at.desc(), Purchase.id.desc())
+        .order_by(*_RECENT_FIRST)
         .limit(limit)
         .offset(offset)
     )
@@ -55,6 +58,77 @@ def list_purchases(
             for purchase in session.scalars(statement)
         ]
 
+    response.headers["Cache-Control"] = "no-store"
+    return purchases
+
+
+@router.get("/active")
+def list_active_purchases(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> list[ActivePurchaseResponse]:
+    open_shipment = Shipment.status.in_(("pending", "shipped"))
+    pending_refund = Refund.status == "pending"
+    page = (
+        select(Purchase.id)
+        .where(
+            Purchase.user_id == current_user.id,
+            or_(
+                select(Shipment.id).where(Shipment.purchase_id == Purchase.id, open_shipment).exists(),
+                select(Refund.id).where(Refund.purchase_id == Purchase.id, pending_refund).exists(),
+            ),
+        )
+        .order_by(*_RECENT_FIRST)
+        .limit(limit)
+        .offset(offset)
+        .cte("active_purchase_page")
+    )
+    shipments = (
+        select(
+            Shipment.purchase_id,
+            func.count().filter(Shipment.status == "pending").label("pending"),
+            func.count().filter(Shipment.status == "shipped").label("shipped"),
+            func.min(Shipment.expected_delivery_on).label("earliest_delivery"),
+        )
+        .join(page, page.c.id == Shipment.purchase_id)
+        .where(open_shipment)
+        .group_by(Shipment.purchase_id)
+        .subquery()
+    )
+    refunds = (
+        select(Refund.purchase_id, func.count().label("pending"))
+        .join(page, page.c.id == Refund.purchase_id)
+        .where(pending_refund)
+        .group_by(Refund.purchase_id)
+        .subquery()
+    )
+    statement = (
+        select(
+            Purchase,
+            func.coalesce(shipments.c.pending, 0),
+            func.coalesce(shipments.c.shipped, 0),
+            shipments.c.earliest_delivery,
+            func.coalesce(refunds.c.pending, 0),
+        )
+        .join(page, page.c.id == Purchase.id)
+        .outerjoin(shipments, shipments.c.purchase_id == Purchase.id)
+        .outerjoin(refunds, refunds.c.purchase_id == Purchase.id)
+        .options(selectinload(Purchase.items))
+        .order_by(*_RECENT_FIRST)
+    )
+    with Session(get_engine()) as session:
+        purchases = [
+            ActivePurchaseResponse(
+                **PurchaseResponse.model_validate(purchase).model_dump(),
+                pending_shipments=pending,
+                shipped_shipments=shipped,
+                earliest_expected_delivery_on=eta,
+                pending_refunds=refund_count,
+            )
+            for purchase, pending, shipped, eta, refund_count in session.execute(statement)
+        ]
     response.headers["Cache-Control"] = "no-store"
     return purchases
 

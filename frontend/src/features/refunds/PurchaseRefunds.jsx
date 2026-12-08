@@ -10,7 +10,7 @@ const statusLabels = {
   cancelled: 'Cancelled',
 }
 
-function RefundList({ purchaseId, accessToken, currency, onSpendingChanged }) {
+function RefundList({ purchaseId, accessToken, currency, onSpendingChanged, onOrderChanged }) {
   const [refunds, setRefunds] = useState(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
@@ -22,6 +22,7 @@ function RefundList({ purchaseId, accessToken, currency, onSpendingChanged }) {
       : [...rows, saved])
     setEditor(null)
     if (saved.status === 'confirmed') onSpendingChanged()
+    else onOrderChanged?.()
   }
 
   useEffect(() => {
@@ -122,7 +123,7 @@ function RefundList({ purchaseId, accessToken, currency, onSpendingChanged }) {
   )
 }
 
-export default function PurchaseRefunds({ purchaseId, accessToken, currency, onSpendingChanged }) {
+export default function PurchaseRefunds({ purchaseId, accessToken, currency, onSpendingChanged, onOrderChanged }) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -134,6 +135,7 @@ export default function PurchaseRefunds({ purchaseId, accessToken, currency, onS
           accessToken={accessToken}
           currency={currency}
           onSpendingChanged={onSpendingChanged}
+          onOrderChanged={onOrderChanged}
         />
       )}
     </details>

@@ -8,7 +8,29 @@ import { listPurchases } from './purchasesApi.js'
 
 const PAGE_SIZE = 10
 
-function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
+function OrderStatus({ purchase }) {
+  const { pending_shipments, shipped_shipments, pending_refunds, earliest_expected_delivery_on: expected } = purchase
+  const summaries = [
+    pending_shipments > 0 && `${pending_shipments} awaiting shipment`,
+    shipped_shipments > 0 && `${shipped_shipments} shipped`,
+    pending_refunds > 0 && `${pending_refunds} pending ${pending_refunds === 1 ? 'refund' : 'refunds'}`,
+  ].filter(Boolean)
+  const overdue = expected && new Date(`${expected}T00:00:00`).getTime() < new Date().setHours(0, 0, 0, 0)
+
+  return (
+    <div className="mt-2 text-sm">
+      <p className="font-medium">{summaries.join(' · ')}</p>
+      {expected && (
+        <p className={overdue ? 'mt-1 text-red-800' : 'mt-1 text-stone-700'}>
+          {overdue ? 'Overdue · Expected ' : 'Earliest expected delivery '}
+          <time dateTime={expected}>{formatDate(expected)}</time>
+        </p>
+      )}
+    </div>
+  )
+}
+
+function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -21,6 +43,7 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
         <time dateTime={purchase.purchased_on}>{formatDate(purchase.purchased_on)}</time>
         {purchase.order_number && <> · Order {purchase.order_number}</>}
       </p>
+      {onOrderChanged && <OrderStatus purchase={purchase} />}
       {purchase.items.length > 0 && (
         <details className="mt-3 text-sm">
           <summary className="w-fit cursor-pointer underline underline-offset-4">
@@ -36,18 +59,19 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged }) {
           </ul>
         </details>
       )}
-      <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} />
+      <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} onOrderChanged={onOrderChanged} />
       <PurchaseRefunds
         purchaseId={purchase.id}
         accessToken={accessToken}
         currency={purchase.currency}
         onSpendingChanged={onSpendingChanged}
+        onOrderChanged={onOrderChanged}
       />
     </li>
   )
 }
 
-export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChanged }) {
+function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, activeOnly }) {
   const [offset, setOffset] = useState(0)
   const [purchases, setPurchases] = useState(null)
   const [error, setError] = useState('')
@@ -64,6 +88,7 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
           limit: PAGE_SIZE + 1,
           offset,
           signal: controller.signal,
+          activeOnly,
         })
         if (controller.signal.aborted) return
         if (response.status === 401) {
@@ -74,6 +99,11 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
 
         const rows = await response.json()
         if (!controller.signal.aborted) {
+          if (activeOnly && offset > 0 && rows.length === 0) {
+            setPurchases(null)
+            setOffset(offset - PAGE_SIZE)
+            return
+          }
           setPurchases(rows)
           setError('')
         }
@@ -84,7 +114,7 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
 
     load()
     return () => controller.abort()
-  }, [accessToken, offset, loadAttempt, refreshKey])
+  }, [accessToken, offset, loadAttempt, refreshKey, activeOnly])
 
   function openPage(nextOffset) {
     setError('')
@@ -94,7 +124,7 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
 
   function retry() {
     setError('')
-    setLoadAttempt((previous) => previous + 1)
+    reloadPurchases()
   }
 
   function purchaseSaved() {
@@ -104,11 +134,18 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
     onPurchaseChanged()
   }
 
+  function reloadPurchases() {
+    setLoadAttempt((previous) => previous + 1)
+  }
+
+  let emptyMessage = offset === 0 ? 'No purchases yet.' : 'No purchases on this page.'
+  if (activeOnly) emptyMessage = 'No shipments or refunds in progress.'
+
   return (
     <section aria-labelledby="purchases-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="purchases-heading" className="text-lg font-medium">Purchase history</h2>
-        {!formOpen && (
+        <h2 id="purchases-heading" className="text-lg font-medium">{activeOnly ? 'Active orders' : 'Purchase history'}</h2>
+        {!activeOnly && !formOpen && (
           <button
             type="button"
             onClick={() => {
@@ -121,6 +158,7 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
           </button>
         )}
       </div>
+      {activeOnly && <p className="mt-2 text-sm text-stone-700">Orders with a shipment in progress or a pending refund.</p>}
       {formOpen && (
         <PurchaseForm
           accessToken={accessToken}
@@ -140,7 +178,7 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
       )}
       {purchases?.length === 0 && (
         <p className="mt-4 text-sm text-stone-700">
-          {offset === 0 ? 'No purchases yet.' : 'No purchases on this page.'}
+          {emptyMessage}
         </p>
       )}
       {purchases?.length > 0 && (
@@ -151,12 +189,13 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
               purchase={purchase}
               accessToken={accessToken}
               onSpendingChanged={onPurchaseChanged}
+              onOrderChanged={activeOnly ? reloadPurchases : undefined}
             />
           ))}
         </ul>
       )}
       {(offset > 0 || purchases?.length > PAGE_SIZE) && (
-        <nav aria-label="Purchase history pages" className="mt-3 flex gap-5 text-sm">
+        <nav aria-label={activeOnly ? 'Active order pages' : 'Purchase history pages'} className="mt-3 flex gap-5 text-sm">
           <button
             type="button"
             onClick={() => openPage(offset - PAGE_SIZE)}
@@ -176,5 +215,19 @@ export default function PurchasesPanel({ accessToken, refreshKey, onPurchaseChan
         </nav>
       )}
     </section>
+  )
+}
+
+export default function PurchasesPanel({ activeOnly, ...listProps }) {
+  const viewLink = 'pb-2 aria-[current=page]:border-b-2 aria-[current=page]:font-medium'
+
+  return (
+    <>
+      <nav aria-label="Purchase views" className="mb-5 flex gap-5 border-b border-stone-300 text-sm">
+        <a href="#/purchases" aria-current={activeOnly ? undefined : 'page'} className={viewLink}>All purchases</a>
+        <a href="#/purchases?view=active" aria-current={activeOnly ? 'page' : undefined} className={viewLink}>Active orders</a>
+      </nav>
+      <PurchaseList key={activeOnly ? 'active' : 'all'} activeOnly={activeOnly} {...listProps} />
+    </>
   )
 }

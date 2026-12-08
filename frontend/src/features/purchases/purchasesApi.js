@@ -1,8 +1,9 @@
 import { apiOrigin } from '../../apiOrigin.js'
 
-export function listPurchases(accessToken, { limit, offset, signal }) {
+export function listPurchases(accessToken, { limit, offset, signal, activeOnly = false }) {
   const query = new URLSearchParams({ limit, offset })
-  return fetch(`${apiOrigin}/api/purchases?${query}`, {
+  const path = activeOnly ? '/active' : ''
+  return fetch(`${apiOrigin}/api/purchases${path}?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal,
   })

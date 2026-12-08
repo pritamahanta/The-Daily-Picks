@@ -64,6 +64,13 @@ class PurchaseResponse(BaseModel):
     items: list[PurchaseItemResponse]
 
 
+class ActivePurchaseResponse(PurchaseResponse):
+    pending_shipments: int
+    shipped_shipments: int
+    earliest_expected_delivery_on: date | None
+    pending_refunds: int
+
+
 class CurrencySpending(BaseModel):
     currency: str
     # A monthly sum can exceed the JavaScript safe integer range.
