@@ -42,6 +42,9 @@ _BUDGET = re.compile(
 )
 _STOP_WORDS = set("a an and buy find for from i looking me or please show some the to want with".split())
 _FITS = set(FIT_OPTIONS)
+_AUDIENCES = {"men", "women", "boys", "girls", "unisex"}
+_AUDIENCE_PATTERN = re.compile(r"\b(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
+_TEE_PATTERN = re.compile(r"\bt[- ]?shirts?\b")
 _BUDGET_CUE = re.compile(r"\b(?:budget|spend|afford|got|have)\b|₹|\b(?:inr|rs|rupees)\b", re.I)
 _AMOUNT = re.compile(r"(?<![\w.,])(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)(?:\s*(?P<thousands>k\b))?(?!\w|[.,]\d)", re.I)
 _PLURALS = {
@@ -81,7 +84,8 @@ class AIQuery(BaseModel):
 
 
 def words(value: str) -> list[str]:
-    return [_PLURALS.get(word, word) for word in re.findall(r"[a-z0-9]+", value.lower())]
+    value = _TEE_PATTERN.sub("tee", value.lower())
+    return [_PLURALS.get(word, word) for word in re.findall(r"[a-z0-9]+", value)]
 
 
 def parse_query(query: str) -> tuple[list[str], list[str], Decimal | None, bool]:
@@ -94,7 +98,8 @@ def parse_query(query: str) -> tuple[list[str], list[str], Decimal | None, bool]
         for budget in budgets
     ]
     limit, strict = min(limits, key=lambda item: (item[0], not item[1])) if limits else (None, False)
-    terms = list(dict.fromkeys(word for word in words(_BUDGET.sub(" ", query)) if word not in _STOP_WORDS))
+    search_text = _AUDIENCE_PATTERN.sub(" ", _BUDGET.sub(" ", query))
+    terms = list(dict.fromkeys(word for word in words(search_text) if word not in _STOP_WORDS))
     required = [word for word in terms if word not in _FITS]
     fit = [word for word in terms if word in _FITS]
     return required, fit, limit, strict
@@ -119,7 +124,8 @@ def category_for(title_words: set[str]) -> str:
 
 
 def normalize_product(
-    storefront: Storefront, item: object, required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+    storefront: Storefront, item: object, required: list[str], fit: list[str], limit: Decimal | None, strict: bool,
+    audience: set[str],
 ) -> Product | None:
     if not isinstance(item, dict) or item.get("available") is not True:
         return None
@@ -154,9 +160,11 @@ def normalize_product(
     description = plain_text(body)[:420] if isinstance(body, str) else ""
     missing_fit = [word for word in fit if word not in title_words | set(words(description))]
     tags = item.get("tags")
-    pre_order = isinstance(tags, list) and any(
-        isinstance(tag, str) and tag.lower().replace("-", "").replace(" ", "") == "preorder" for tag in tags
-    )
+    tags = [tag.lower().strip() for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else []
+    audience_tags = _AUDIENCES.intersection(tags)
+    if audience and audience_tags and not audience_tags.intersection(audience | {"unisex"}):
+        return None
+    pre_order = any(tag.replace("-", "").replace(" ", "") == "preorder" for tag in tags)
 
     return Product(
         name=title.strip()[:180],
@@ -192,7 +200,7 @@ def fetch_products(storefront: Storefront, query: str) -> list:
 
 
 def search_storefront(
-    storefront: Storefront, required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+    storefront: Storefront, required: list[str], fit: list[str], limit: Decimal | None, strict: bool, audience: set[str]
 ) -> list[Product] | None:
     try:
         entries = fetch_products(storefront, " ".join(required or fit))
@@ -201,7 +209,7 @@ def search_storefront(
     products = {}
     for entry in entries:
         try:
-            product = normalize_product(storefront, entry, required, fit, limit, strict)
+            product = normalize_product(storefront, entry, required, fit, limit, strict, audience)
         except ValueError:
             continue
         if product:
@@ -217,13 +225,15 @@ def split_storefronts(q: str) -> tuple[tuple[Storefront, ...], str]:
 
 
 async def search_live(
-    storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+    storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool,
+    *, query: str,
 ) -> SearchResults:
     if not required and not fit:
         return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
 
+    audience = set(_AUDIENCE_PATTERN.findall(query.lower()))
     batches = await asyncio.gather(*(
-        asyncio.to_thread(search_storefront, storefront, required, fit, limit, strict)
+        asyncio.to_thread(search_storefront, storefront, required, fit, limit, strict, audience)
         for storefront in storefronts
     ))
     searched = [storefront.name for storefront, batch in zip(storefronts, batches) if batch is not None]
@@ -244,7 +254,7 @@ async def search_live(
 @router.get("/search", response_model=SearchResults)
 async def search(response: Response, q: str = Query(min_length=1, max_length=120)) -> SearchResults:
     storefronts, query = split_storefronts(q)
-    result = await search_live(storefronts, *parse_query(query))
+    result = await search_live(storefronts, *parse_query(query), query=query)
     response.headers["Cache-Control"] = "no-store" if result.unavailableStores else "public, max-age=90"
     return result
 
@@ -277,7 +287,7 @@ async def search_with_ai(
             fit = list(dict.fromkeys([*fit, *planned_fit, *plan.fit]))
             mode = "ai"
 
-    result = await search_live(storefronts, required, fit, limit, strict)
+    result = await search_live(storefronts, required, fit, limit, strict, query=query)
     if mode == "ai":
         result.searchMode = "ai"
     response.headers["Cache-Control"] = "no-store"

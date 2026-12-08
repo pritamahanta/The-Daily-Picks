@@ -1,6 +1,6 @@
 import logging
 
-from openai import APIError, OpenAI
+from openai import APIError, APIStatusError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.assistant.provider import load_assistant_provider
@@ -63,8 +63,8 @@ def request_search_tool(query: str) -> SearchToolCall | None:
                     {"role": "user", "content": query},
                 ],
                 tools=[SEARCH_TOOL],
-                tool_choice="auto",
-                max_tokens=600,
+                tool_choice={"type": "function", "function": {"name": TOOL_NAME}},
+                max_tokens=1000,
             )
         if not completion.choices or completion.choices[0].finish_reason == "length":
             return None
@@ -76,6 +76,9 @@ def request_search_tool(query: str) -> SearchToolCall | None:
             return None
         plan = SearchToolCall.model_validate_json(call.function.arguments)
         return plan if set(plan.fit) <= set(FIT_OPTIONS) else None
+    except APIStatusError as error:
+        logger.warning("Explore Gemini tool request returned HTTP %s", error.status_code)
+        return None
     except (APIError, ValidationError) as error:
-        logger.info("Explore used keyword search after %s AI error: %s", provider.name, type(error).__name__)
+        logger.warning("Explore Gemini tool request fell back: %s", type(error).__name__)
         return None

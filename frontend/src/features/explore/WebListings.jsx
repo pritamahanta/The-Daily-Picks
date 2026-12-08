@@ -30,12 +30,14 @@ export default function WebListings({ term, accessToken, savedStores, catalogPro
   if (result?.status === 'disabled') return null
 
   const shown = new Set(catalogProducts.map((product) => productLocationKey(product.url)))
-  const listings = (result?.listings ?? []).filter((listing) => {
+  const directListings = (result?.listings ?? []).filter((listing) => {
     const key = productLocationKey(listing.url)
     if (shown.has(key)) return false
     shown.add(key)
     return true
-  }).map((listing, index) => ({
+  })
+  const browsingCollections = directListings.length === 0 && (result?.collections?.length ?? 0) > 0
+  const listings = (browsingCollections ? result.collections : directListings).map((listing, index) => ({
     ...listing,
     saved: matchesSavedStore(listing.url, savedStores ?? []),
     domain: new URL(listing.url).hostname.replace(/^www\./, ''),
@@ -52,7 +54,11 @@ export default function WebListings({ term, accessToken, savedStores, catalogPro
       )}
       {listings.length > 0 && (
         <>
-          <p className="mt-2 text-sm text-stone-700">Prices and stock are unverified. Check the retailer listing before buying.</p>
+          <p className="mt-2 text-sm text-stone-700">
+            {browsingCollections
+              ? 'No direct product listings found. Browse these retailer collections.'
+              : 'Prices and stock are unverified. Check the retailer listing before buying.'}
+          </p>
           <ul className="mt-4 divide-y divide-stone-300">
             {listings.map((listing) => (
               <li key={listing.url} className="py-3">
