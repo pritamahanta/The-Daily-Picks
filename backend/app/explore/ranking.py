@@ -1,7 +1,8 @@
 from decimal import Decimal
 import re
+from typing import get_args
 
-from app.preferences.profile import PreferenceProfile
+from app.preferences.profile import Fit, PreferenceProfile
 
 _COLORS = {
     "black": {"black", "charcoal"},
@@ -66,3 +67,35 @@ def preference_score(profile: PreferenceProfile, name: str, description: str, ma
     color_match = any(_COLORS[color] & title_colors for color in profile.colors)
     style_match = has_styles(text, profile.styles)
     return 3 * fit_match + 2 * color_match + 2 * style_match + budget_match
+
+
+# These traits come from retailer listing titles and descriptions, never image guesses.
+_MATERIALS_AND_PATTERNS = {
+    "cotton", "linen", "denim", "fleece", "wool", "corduroy", "leather", "suede",
+    "embroidered", "striped", "checked", "floral", "graphic", "washed", "ribbed", "quilted",
+}
+
+
+def saved_signal_groups(profile: PreferenceProfile, query: str, fit_specified: bool) -> set[str]:
+    groups = {"detail"}
+    if not profile.fits and not fit_specified:
+        groups.add("fit")
+    if not profile.colors and not color_words(query):
+        groups.add("color")
+    if not profile.styles and not has_styles(padded_words(query), tuple(_STYLES)):
+        groups.add("style")
+    return groups
+
+
+def saved_product_traits(name: str, description: str, groups: set[str]) -> set[tuple[str, str]]:
+    title = padded_words(name)
+    text = padded_words(f"{name} {description}")
+    traits = {("detail", detail) for detail in _MATERIALS_AND_PATTERNS if f" {detail} " in text}
+    if "fit" in groups:
+        traits.update(("fit", fit) for fit in get_args(Fit) if f" {fit} " in text)
+    if "color" in groups:
+        colors = color_words(title)
+        traits.update(("color", color) for color, aliases in _COLORS.items() if color != "neutral" and colors & aliases)
+    if "style" in groups:
+        traits.update(("style", style) for style in _STYLES if has_styles(text, [style]))
+    return traits

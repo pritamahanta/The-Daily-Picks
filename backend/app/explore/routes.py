@@ -2,6 +2,7 @@ import asyncio
 import html
 import json
 import re
+from collections import defaultdict
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -14,7 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.current_user import CurrentUser, get_current_user
-from app.explore.ranking import color_words, has_styles, is_style, padded_words, preference_score, preferences_for_query
+from app.collections.history import recent_saved_products
+from app.explore.ranking import (
+    color_words, has_styles, is_style, padded_words, preference_score,
+    preferences_for_query, saved_product_traits, saved_signal_groups,
+)
 from app.explore.search_agent import FIT_OPTIONS, request_search_tool
 from app.database import get_engine
 from app.preferences.profile import PreferenceProfile, load_preferences
@@ -78,6 +83,7 @@ class SearchResults(BaseModel):
     searchMode: Literal["keyword", "ai"] = "keyword"
     scope: Literal["saved", "no_stores", "no_catalogs", "retailer_not_saved"] = "saved"
     rankedWithPreferences: bool = False
+    rankedWithSaves: bool = False
 
 
 class AIQuery(BaseModel):
@@ -251,7 +257,7 @@ def saved_store_urls(user_id: UUID) -> list[str]:
 
 async def search_live(
     storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool,
-    *, query: str, preferences: PreferenceProfile,
+    *, query: str, profile: PreferenceProfile, saved_products: list[tuple[str, str]],
 ) -> SearchResults:
     if not required and not fit:
         return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
@@ -266,18 +272,42 @@ async def search_live(
     if not searched:
         raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
 
-    ranked = [
-        (position, preference_score(preferences, product.name, product.description, product.max_price), product)
-        for batch in batches if batch is not None
-        for position, product in enumerate(batch)
-    ]
+    preferences = preferences_for_query(profile, query, budget_specified=limit is not None, fit_specified=bool(fit))
+    groups = saved_signal_groups(profile, query, bool(fit))
+    saved_by_category = defaultdict(list)
+    for url, name in saved_products:
+        category = category_for(set(words(name)))
+        traits = saved_product_traits(name, "", groups)
+        if traits and category != "Other":
+            saved_by_category[category].append((url, traits))
+
+    ranked = []
+    for batch in batches:
+        for position, product in enumerate(batch or []):
+            score = preference_score(preferences, product.name, product.description, product.max_price)
+            ranked.append((position, score, product))
     ranked.sort(key=lambda match: (bool(match[2].fitNote), -match[1], match[0]))
+
+    ranked_with_saves = False
+    if saved_by_category:
+        baseline = [product.url for _, _, product in ranked]
+
+        def compare_saved(match: tuple[int, int, Product]) -> tuple[bool, int, int]:
+            _, score, product = match
+            peers = saved_by_category.get(product.category, [])
+            traits = saved_product_traits(product.name, product.description, groups) if peers else set()
+            overlap = max((len(traits & saved) for url, saved in peers if url != product.url), default=0)
+            return bool(product.fitNote), -score, -overlap
+
+        ranked.sort(key=compare_saved)
+        ranked_with_saves = baseline != [product.url for _, _, product in ranked]
     return SearchResults(
         products=[product for _, _, product in ranked],
         budgetApplied=limit is not None,
         searchedStores=searched,
         unavailableStores=unavailable,
         rankedWithPreferences=any(score > 0 for _, score, _ in ranked),
+        rankedWithSaves=ranked_with_saves,
     )
 
 
@@ -339,10 +369,12 @@ async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> Sea
             fit = fit or list(dict.fromkeys([*planned_fit, *plan.fit]))
             mode = "ai"
 
-    profile = await asyncio.to_thread(load_preferences, user_id)
-    preferences = preferences_for_query(
-        profile, search_text, budget_specified=limit is not None, fit_specified=bool(fit),
+    profile, saved_products = await asyncio.gather(
+        asyncio.to_thread(load_preferences, user_id),
+        asyncio.to_thread(recent_saved_products, user_id),
     )
-    result = await search_live(storefronts, required, fit, limit, strict, query=search_text, preferences=preferences)
+    result = await search_live(
+        storefronts, required, fit, limit, strict, query=search_text, profile=profile, saved_products=saved_products,
+    )
     result.searchMode = mode
     return result
