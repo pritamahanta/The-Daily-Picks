@@ -14,4 +14,27 @@
   .account-input {
     @apply min-h-12 w-full border border-stone-400 bg-[#fffcf6] px-3 text-base font-normal;
   }
+
+  .home-hero {
+    min-height: clamp(28rem, 73svh, 52rem);
+  }
+
+  .home-hero-shade {
+    background: linear-gradient(0deg, rgb(20 15 11 / 88%), rgb(20 15 11 / 55%) 31%, transparent 71%);
+  }
+
+  @media (min-width: 48rem) {
+    .home-hero-shade {
+      background: linear-gradient(90deg, rgb(20 15 11 / 75%), rgb(20 15 11 / 30%) 42%, transparent 68%),
+        linear-gradient(0deg, rgb(20 15 11 / 35%), transparent 50%);
+    }
+  }
+
+  .home-action {
+    @apply inline-flex min-h-12 items-center bg-[#fff6e9] px-5 text-sm font-semibold text-[#24201c] hover:bg-[#ede0ce];
+  }
+
+  .home-action:focus-visible {
+    outline-color: #fff6e9;
+  }
 }
