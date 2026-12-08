@@ -52,7 +52,9 @@ export default function ExploreResults({ term = '' }) {
         return response.json()
       })
       .then((results) => {
-        if (!Array.isArray(results.products)) throw new Error('Invalid live search response')
+        if (![results.products, results.searchedStores, results.unavailableStores].every(Array.isArray)) {
+          throw new Error('Invalid live search response')
+        }
         if (!controller.signal.aborted) setLive(results)
       })
       .catch(() => {
@@ -66,8 +68,11 @@ export default function ExploreResults({ term = '' }) {
     const keywords = normalize([product.name, product.brand, product.category, product.description, product.keywords].join(' '))
     return terms.every((word) => keywords.includes(word))
   })
+  const otherCatalogMatches = live?.products && !live.budgetApplied
+    ? catalogMatches.filter((product) => !live.searchedStores.includes(product.brand))
+    : []
   const candidates = live?.products
-    ? [...live.products, ...(!live.budgetApplied ? catalogMatches.filter((product) => product.brand !== '5feet11') : [])]
+    ? [...live.products, ...otherCatalogMatches]
     : catalogMatches
   const categories = [...new Set(candidates.map((product) => product.category))].sort()
   const brands = [...new Set(candidates.map((product) => product.brand))].sort()
@@ -75,6 +80,14 @@ export default function ExploreResults({ term = '' }) {
     (!category || product.category === category) && (!brand || product.brand === brand)
   ))
   const loading = Boolean(term && !live)
+  const incomplete = live?.error || live?.unavailableStores?.length > 0
+
+  function retrySearch() {
+    setCategory('')
+    setBrand('')
+    setLive(null)
+    setAttempt((count) => count + 1)
+  }
 
   useEffect(() => {
     if (selected) dialog.current.showModal()
@@ -84,20 +97,20 @@ export default function ExploreResults({ term = '' }) {
     <>
       {term && (
         <div className="mb-4 text-sm text-stone-700">
-          {loading && <p role="status">Searching 5feet11…</p>}
-          {live?.products && <p>Live search at 5feet11{!live.budgetApplied && candidates.length > live.products.length ? ' · Catalog picks from other brands' : ''}</p>}
-          {live?.error && (
+          {loading && <p role="status">Searching stores…</p>}
+          {live?.searchedStores?.length > 0 && (
+            <p>Live search at {live.searchedStores.join(' and ')}{otherCatalogMatches.length > 0 ? ' · Also showing catalog picks' : ''}</p>
+          )}
+          {live?.searchedStores?.length === 0 && <p>Enter a product name to search live stores.</p>}
+          {incomplete && (
             <p role="status">
-              Live search is temporarily unavailable.{' '}
+              {live.error
+                ? 'Live search is temporarily unavailable.'
+                : `Couldn’t search ${live.unavailableStores.join(' and ')}.`}{' '}
               <button
                 type="button"
                 className="cursor-pointer underline underline-offset-4"
-                onClick={() => {
-                  setCategory('')
-                  setBrand('')
-                  setLive(null)
-                  setAttempt((count) => count + 1)
-                }}
+                onClick={retrySearch}
               >Try again</button>
             </p>
           )}

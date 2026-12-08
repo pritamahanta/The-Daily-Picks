@@ -13,6 +13,7 @@ import wideStraight from './product-images/wide-straight.jpg'
 export const retailers = [
   { name: 'H&M India', domain: 'www2.hm.com/en_in' },
   { name: '5feet11', domain: '5feet11.com' },
+  { name: 'Bonkers Corner', domain: 'bonkerscorner.com' },
   { name: 'Uniqlo', domain: 'uniqlo.com/in/en' },
   { name: 'Snitch', domain: 'snitch.com' },
 ]

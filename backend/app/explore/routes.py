@@ -1,6 +1,8 @@
+import asyncio
 import html
 import json
 import re
+from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
@@ -10,10 +12,22 @@ from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/explore", tags=["explore"])
 
-STOREFRONT = "https://www.5feet11.com"
 SHOPIFY_CDN = "cdn.shopify.com"
 RESULT_LIMIT = 10
 MAX_RESPONSE_BYTES = 1_000_000
+
+
+@dataclass(frozen=True)
+class Storefront:
+    name: str
+    origin: str
+    mention: re.Pattern[str]
+
+
+STOREFRONTS = (
+    Storefront("5feet11", "https://www.5feet11.com", re.compile(r"\b5\s*feet\s*11\b", re.I)),
+    Storefront("Bonkers Corner", "https://www.bonkerscorner.com", re.compile(r"\bbonkers(?:\s*corner)?\b", re.I)),
+)
 
 _BUDGET = re.compile(
     r"(?P<comparison>under|below|less\s+than|up\s+to|at\s+most|max(?:imum)?)"
@@ -21,7 +35,7 @@ _BUDGET = re.compile(
     r"\s*(?P<thousands>k\b)?(?:\s*(?:rupees|INR)\b)?(?!\d|[.,]\d)",
     re.IGNORECASE,
 )
-_STOP_WORDS = set("a an buy find for i looking me please show some the to want with from 5feet11".split())
+_STOP_WORDS = set("a an and buy find for from i looking me or please show some the to want with".split())
 _FITS = {"boxy", "oversized", "cropped", "relaxed", "slim"}
 _PLURALS = {
     "hoodies": "hoodie",
@@ -35,7 +49,7 @@ _PLURALS = {
 
 class Product(BaseModel):
     name: str
-    brand: str = "5feet11"
+    brand: str
     category: str
     description: str
     price: float
@@ -50,6 +64,8 @@ class Product(BaseModel):
 class SearchResults(BaseModel):
     products: list[Product]
     budgetApplied: bool
+    searchedStores: list[str]
+    unavailableStores: list[str]
 
 
 def words(value: str) -> list[str]:
@@ -90,7 +106,9 @@ def category_for(title_words: set[str]) -> str:
     return "Other"
 
 
-def normalize_product(item: object, required: list[str], fit: list[str], limit: Decimal | None, strict: bool) -> Product | None:
+def normalize_product(
+    storefront: Storefront, item: object, required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+) -> Product | None:
     if not isinstance(item, dict) or item.get("available") is not True:
         return None
     title = item.get("title")
@@ -105,7 +123,7 @@ def normalize_product(item: object, required: list[str], fit: list[str], limit: 
 
     link = urlsplit(raw_url)
     image = urlsplit(raw_image)
-    if link.netloc or link.scheme or not re.fullmatch(r"/products/[a-z0-9][a-z0-9-]*/?", link.path):
+    if link.netloc or link.scheme or not re.fullmatch(r"/products/[a-z0-9][a-z0-9_-]*/?", link.path):
         return None
     if image.scheme != "https" or image.netloc != SHOPIFY_CDN:
         return None
@@ -130,6 +148,7 @@ def normalize_product(item: object, required: list[str], fit: list[str], limit: 
 
     return Product(
         name=title.strip()[:180],
+        brand=storefront.name,
         category=category_for(title_words),
         description=description,
         price=float(minimum),
@@ -138,18 +157,18 @@ def normalize_product(item: object, required: list[str], fit: list[str], limit: 
         fitNote=f"Listing does not confirm: {', '.join(missing_fit)}." if missing_fit else "",
         image=urlunsplit((image.scheme, image.netloc, image.path, urlencode({"width": 640}), "")),
         ratio=0.75,
-        url=STOREFRONT + link.path.rstrip("/"),
+        url=storefront.origin + link.path.rstrip("/"),
     )
 
 
-def fetch_products(query: str) -> list:
+def fetch_products(storefront: Storefront, query: str) -> list:
     params = urlencode({
         "q": query,
         "resources[type]": "product",
         "resources[limit]": RESULT_LIMIT,
         "resources[options][unavailable_products]": "hide",
     })
-    request = Request(f"{STOREFRONT}/search/suggest.json?{params}", headers={"Accept": "application/json"})
+    request = Request(f"{storefront.origin}/search/suggest.json?{params}", headers={"Accept": "application/json"})
     with urlopen(request, timeout=8) as response:
         raw = response.read(MAX_RESPONSE_BYTES + 1)
     if len(raw) > MAX_RESPONSE_BYTES:
@@ -160,21 +179,49 @@ def fetch_products(query: str) -> list:
     return products[:RESULT_LIMIT]
 
 
+def search_storefront(
+    storefront: Storefront, required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+) -> list[Product] | None:
+    try:
+        entries = fetch_products(storefront, " ".join(required or fit))
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    products = {}
+    for entry in entries:
+        try:
+            product = normalize_product(storefront, entry, required, fit, limit, strict)
+        except ValueError:
+            continue
+        if product:
+            products.setdefault(product.url, product)
+    return sorted(products.values(), key=lambda product: bool(product.fitNote))
+
+
 @router.get("/search", response_model=SearchResults)
-def search(response: Response, q: str = Query(min_length=1, max_length=120)) -> SearchResults:
+async def search(response: Response, q: str = Query(min_length=1, max_length=120)) -> SearchResults:
+    storefronts = [storefront for storefront in STOREFRONTS if storefront.mention.search(q)]
+    for storefront in storefronts:
+        q = storefront.mention.sub(" ", q)
     required, fit, limit, strict = parse_query(q)
     if not required and not fit:
-        return SearchResults(products=[], budgetApplied=limit is not None)
-    try:
-        entries = fetch_products(" ".join(required or fit))
-        products = {}
-        for entry in entries:
-            if product := normalize_product(entry, required, fit, limit, strict):
-                products.setdefault(product.url, product)
-    except (OSError, KeyError, TypeError, ValueError):
-        raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.") from None
-    response.headers["Cache-Control"] = "public, max-age=90"
+        return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
+
+    storefronts = storefronts or STOREFRONTS
+    batches = await asyncio.gather(*(
+        asyncio.to_thread(search_storefront, storefront, required, fit, limit, strict)
+        for storefront in storefronts
+    ))
+    searched = [storefront.name for storefront, batch in zip(storefronts, batches) if batch is not None]
+    unavailable = [storefront.name for storefront, batch in zip(storefronts, batches) if batch is None]
+    if not searched:
+        raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
+
+    ranked = [(position, product) for batch in batches if batch is not None for position, product in enumerate(batch)]
+    ranked.sort(key=lambda match: (bool(match[1].fitNote), match[0]))
+    response.headers["Cache-Control"] = "no-store" if unavailable else "public, max-age=90"
     return SearchResults(
-        products=sorted(products.values(), key=lambda product: bool(product.fitNote)),
+        products=[product for _, product in ranked],
         budgetApplied=limit is not None,
+        searchedStores=searched,
+        unavailableStores=unavailable,
     )
