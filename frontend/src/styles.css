@@ -2,16 +2,16 @@
 
 @layer base {
   body {
-    @apply bg-[#faf9f6] text-stone-950 antialiased;
+    @apply bg-[#f7f4ed] text-[#24201c] antialiased;
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-stone-700;
+    @apply outline-2 outline-offset-2 outline-[#853b32];
   }
 }
 
 @layer components {
   .account-input {
-    @apply min-h-12 w-full border border-stone-400 bg-transparent px-3 text-base font-normal;
+    @apply min-h-12 w-full border border-stone-400 bg-[#fffcf6] px-3 text-base font-normal;
   }
 }

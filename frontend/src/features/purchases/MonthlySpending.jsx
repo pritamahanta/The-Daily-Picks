@@ -45,9 +45,9 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
   }, [accessToken, month, requestKey, validMonth])
 
   return (
-    <section className="mt-5 min-w-0 border border-stone-300 bg-[#f1eee7] p-4" aria-labelledby="spending-heading">
+    <section className="min-w-0 border border-stone-300 bg-[#eee7db] p-5 sm:p-6" aria-labelledby="spending-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="spending-heading" className="text-sm font-semibold">Monthly spending</h2>
+        <h2 id="spending-heading" className="font-serif text-2xl tracking-tight">Monthly spending</h2>
         <input
           aria-label="Spending month"
           type="month"
@@ -79,7 +79,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
           {selectedResult.totals.map((total) => (
             <li key={total.currency} className="py-2">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="break-all text-xl font-medium tabular-nums">
+                <span className="break-all font-serif text-3xl tracking-tight tabular-nums">
                   {formatTotal(total.net_spent_minor ?? total.total_paid_minor, total.currency)}
                 </span>
                 <span className="text-xs text-stone-700">
