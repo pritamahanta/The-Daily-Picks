@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { apiOrigin } from '../../apiOrigin.js'
 import { catalog, retailers } from './catalog.js'
 
-const categories = [...new Set(catalog.map(({ category }) => category))]
-const brands = [...new Set(catalog.map(({ brand }) => brand))].sort()
 const rupees = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
 })
 
 function normalize(value) {
@@ -39,14 +39,42 @@ export default function ExploreResults({ term = '' }) {
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
   const [selected, setSelected] = useState(null)
+  const [live, setLive] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const dialog = useRef(null)
+
+  useEffect(() => {
+    if (!term) return
+    const controller = new AbortController()
+    fetch(`${apiOrigin}/api/explore/search?${new URLSearchParams({ q: term })}`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error('Live search failed')
+        return response.json()
+      })
+      .then((results) => {
+        if (!Array.isArray(results.products)) throw new Error('Invalid live search response')
+        if (!controller.signal.aborted) setLive(results)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLive({ error: true })
+      })
+    return () => controller.abort()
+  }, [term, attempt])
+
   const terms = term.split(/\s+/).map(normalize).filter(Boolean)
-  const products = catalog.filter((product) => {
+  const catalogMatches = catalog.filter((product) => {
     const keywords = normalize([product.name, product.brand, product.category, product.description, product.keywords].join(' '))
-    return (!category || product.category === category)
-      && (!brand || product.brand === brand)
-      && terms.every((word) => keywords.includes(word))
+    return terms.every((word) => keywords.includes(word))
   })
+  const candidates = live?.products
+    ? [...live.products, ...(!live.budgetApplied ? catalogMatches.filter((product) => product.brand !== '5feet11') : [])]
+    : catalogMatches
+  const categories = [...new Set(candidates.map((product) => product.category))].sort()
+  const brands = [...new Set(candidates.map((product) => product.brand))].sort()
+  const products = candidates.filter((product) => (
+    (!category || product.category === category) && (!brand || product.brand === brand)
+  ))
+  const loading = Boolean(term && !live)
 
   useEffect(() => {
     if (selected) dialog.current.showModal()
@@ -54,27 +82,48 @@ export default function ExploreResults({ term = '' }) {
 
   return (
     <>
+      {term && (
+        <div className="mb-4 text-sm text-stone-700">
+          {loading && <p role="status">Searching 5feet11…</p>}
+          {live?.products && <p>Live search at 5feet11{!live.budgetApplied && candidates.length > live.products.length ? ' · Catalog picks from other brands' : ''}</p>}
+          {live?.error && (
+            <p role="status">
+              Live search is temporarily unavailable.{' '}
+              <button
+                type="button"
+                className="cursor-pointer underline underline-offset-4"
+                onClick={() => {
+                  setCategory('')
+                  setBrand('')
+                  setLive(null)
+                  setAttempt((count) => count + 1)
+                }}
+              >Try again</button>
+            </p>
+          )}
+        </div>
+      )}
       <div className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3 border-y border-stone-300 py-3">
         <div className="grid gap-1 text-xs font-medium">
           <label htmlFor="explore-category">Category</label>
-          <select id="explore-category" className="explore-filter" value={category} onChange={(event) => setCategory(event.target.value)}>
+          <select id="explore-category" className="explore-filter" disabled={loading} value={category} onChange={(event) => setCategory(event.target.value)}>
             <option value="">All categories</option>
             {categories.map((option) => <option key={option}>{option}</option>)}
           </select>
         </div>
         <div className="grid gap-1 text-xs font-medium">
           <label htmlFor="explore-brand">Brand</label>
-          <select id="explore-brand" className="explore-filter" value={brand} onChange={(event) => setBrand(event.target.value)}>
+          <select id="explore-brand" className="explore-filter" disabled={loading} value={brand} onChange={(event) => setBrand(event.target.value)}>
             <option value="">All brands</option>
             {brands.map((option) => <option key={option}>{option}</option>)}
           </select>
         </div>
         <p role="status" className="min-w-0 basis-full wrap-anywhere text-sm text-stone-700 sm:ms-auto sm:basis-auto sm:pb-2">
-          {products.length} {products.length === 1 ? 'product' : 'products'}{term && <> for “{term}”</>}
+          {!loading && <>{products.length} {products.length === 1 ? 'product' : 'products'}{term && <> for “{term}”</>}</>}
         </p>
       </div>
 
-      {products.length > 0 ? (
+      {loading ? null : products.length > 0 ? (
         <ul aria-label="Products" className="columns-2 gap-3 md:columns-3 md:gap-5 xl:columns-4 2xl:columns-5">
           {products.map((product, index) => (
             <li key={product.url} className="mb-5 break-inside-avoid md:mb-7">
@@ -90,21 +139,24 @@ export default function ExploreResults({ term = '' }) {
                     alt=""
                     loading={index < 4 ? 'eager' : 'lazy'}
                     decoding="async"
+                    referrerPolicy="no-referrer"
                     className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]"
                   />
                 </span>
                 <span className="mt-2 block text-sm font-semibold leading-snug group-hover:underline md:text-base">{product.name}</span>
                 <span className="mt-1 flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs leading-snug text-stone-700 md:text-sm">
                   <span>{product.brand}</span>
-                  {product.price && <span>{rupees.format(product.price)}</span>}
+                  {product.price && <span>{product.priceFrom ? 'From ' : ''}{rupees.format(product.price)}</span>}
                 </span>
+                {product.preOrder && <span className="mt-1 block text-xs text-stone-700">Pre-order</span>}
+                {product.fitNote && <span className="mt-1 block text-xs text-stone-700">{product.fitNote}</span>}
               </button>
             </li>
           ))}
         </ul>
       ) : (
         <div className="rounded-md bg-[#eee8de] px-5 py-6">
-          <p className="font-medium">No matching products in the catalog.</p>
+          <p className="font-medium">{live?.error ? 'No matching catalog picks.' : 'No matching products.'}</p>
           <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
             {(category || brand) && (
               <button
@@ -121,7 +173,7 @@ export default function ExploreResults({ term = '' }) {
         </div>
       )}
 
-      {term && <RetailerSearch term={term} expanded={products.length === 0} />}
+      {term && <RetailerSearch term={term} expanded={!loading && products.length === 0} />}
 
       <dialog
         ref={dialog}
@@ -135,13 +187,15 @@ export default function ExploreResults({ term = '' }) {
               <button type="submit" className="min-h-11 cursor-pointer rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium">Close</button>
             </form>
             <div className="bg-[#eae4d9]">
-              <img src={selected.image} alt={selected.name} className="mx-auto block max-h-[46svh] w-full object-contain sm:max-h-[72svh]" />
+              <img src={selected.image} alt={selected.name} referrerPolicy="no-referrer" className="mx-auto block max-h-[46svh] w-full object-contain sm:max-h-[72svh]" />
             </div>
             <div className="self-center px-5 py-6 sm:px-8 sm:py-16">
               <p className="text-sm font-medium text-stone-700">{selected.brand}</p>
               <h2 id="explore-product-name" className="mt-2 font-serif text-3xl leading-tight tracking-tight">{selected.name}</h2>
-              <p className="mt-3 text-sm leading-relaxed">{selected.description}</p>
-              {selected.price && <p className="mt-4 text-lg font-semibold">{rupees.format(selected.price)}</p>}
+              {selected.description && <p className="mt-3 text-sm leading-relaxed">{selected.description}</p>}
+              {selected.price && <p className="mt-4 text-lg font-semibold">{selected.priceFrom ? 'From ' : ''}{rupees.format(selected.price)}</p>}
+              {selected.preOrder && <p className="mt-2 text-sm">Pre-order</p>}
+              {selected.fitNote && <p className="mt-2 text-sm">{selected.fitNote}</p>}
               <p className="mt-3 text-xs leading-relaxed text-stone-700">Check the retailer for current price, sizes, and availability.</p>
               <a
                 href={selected.url}
