@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import { catalog, retailers } from './catalog.js'
+import { matchesSavedStore } from './storePreferences.js'
+import WebListings from './WebListings.jsx'
 
 const rupees = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -35,7 +37,7 @@ function RetailerSearch({ term, expanded }) {
   )
 }
 
-export default function ExploreResults({ term = '', accessToken }) {
+export default function ExploreResults({ term = '', accessToken, savedStores }) {
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
   const [selected, setSelected] = useState(null)
@@ -85,9 +87,11 @@ export default function ExploreResults({ term = '', accessToken }) {
     : catalogMatches
   const categories = [...new Set(candidates.map((product) => product.category))].sort()
   const brands = [...new Set(candidates.map((product) => product.brand))].sort()
-  const products = candidates.filter((product) => (
-    (!category || product.category === category) && (!brand || product.brand === brand)
-  ))
+  const products = candidates
+    .filter((product) => (!category || product.category === category) && (!brand || product.brand === brand))
+    .map((product) => ({ ...product, saved: matchesSavedStore(product.url, savedStores ?? []) }))
+    .sort((first, second) => Number(Boolean(first.fitNote)) - Number(Boolean(second.fitNote))
+      || Number(second.saved) - Number(first.saved))
   const loading = Boolean(term && !live)
   const incomplete = live?.error || live?.unavailableStores?.length > 0
 
@@ -174,6 +178,7 @@ export default function ExploreResults({ term = '', accessToken }) {
                   <span>{product.brand}</span>
                   {product.price && <span>{product.priceFrom ? 'From ' : ''}{rupees.format(product.price)}</span>}
                 </span>
+                {savedStores && <span className="mt-1 block text-xs text-stone-700">{product.saved ? 'Saved store' : 'Not in your stores'}</span>}
                 {product.preOrder && <span className="mt-1 block text-xs text-stone-700">Pre-order</span>}
                 {product.fitNote && <span className="mt-1 block text-xs text-stone-700">{product.fitNote}</span>}
               </button>
@@ -199,6 +204,9 @@ export default function ExploreResults({ term = '', accessToken }) {
         </div>
       )}
 
+      {term && accessToken && (
+        <WebListings term={term} accessToken={accessToken} savedStores={savedStores} catalogProducts={candidates} />
+      )}
       {term && <RetailerSearch term={term} expanded={!loading && products.length === 0} />}
 
       <dialog
@@ -217,6 +225,7 @@ export default function ExploreResults({ term = '', accessToken }) {
             </div>
             <div className="self-center px-5 py-6 sm:px-8 sm:py-16">
               <p className="text-sm font-medium text-stone-700">{selected.brand}</p>
+              {savedStores && <p className="mt-1 text-xs text-stone-700">{matchesSavedStore(selected.url, savedStores) ? 'Saved store' : 'Not in your stores'}</p>}
               <h2 id="explore-product-name" className="mt-2 font-serif text-3xl leading-tight tracking-tight">{selected.name}</h2>
               {selected.description && <p className="mt-3 text-sm leading-relaxed">{selected.description}</p>}
               {selected.price && <p className="mt-4 text-lg font-semibold">{selected.priceFrom ? 'From ' : ''}{rupees.format(selected.price)}</p>}

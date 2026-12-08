@@ -78,6 +78,12 @@ Render's Free web service sleeps after inactivity, so the first request can be s
 
 Run Gmail sync separately from the web service. For a beta, the worker can run from a trusted machine with the hosted database URL and the same Gmail configuration, including the same token key. Run `python -m app.gmail.sync_receipts --interval-minutes 15` from `backend/`. If you want Render to run the job, create a separately billed Docker cron job with the same configuration and override its Docker Command to `python -m app.gmail.sync_receipts` for one pass per scheduled run. See [Render cron jobs](https://render.com/docs/cronjobs).
 
+## Explore web search
+
+Signed-in Explore searches run the connected catalogs and web discovery independently. Set `EXPLORE_WEB_API_KEY` in the backend environment to enable web discovery, or reuse the backend's `OPENAI_API_KEY` if it already has access to the Responses API. The default web search model is `gpt-5-mini`. Set `EXPLORE_WEB_MODEL` to override it with a compatible web-search model. Web discovery adds API usage to each signed-in search. It sends the search query, while saved-store matching happens inside the app.
+
+Web results link to cited retailer product pages. Their prices and availability must be checked at the retailer. Confirmed catalog prices remain subject to the search budget.
+
 ## Order assistant
 
 Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).

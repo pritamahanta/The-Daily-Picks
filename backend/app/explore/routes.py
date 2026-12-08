@@ -13,6 +13,7 @@ from pydantic import BaseModel, StringConstraints
 
 from app.current_user import CurrentUser, get_current_user
 from app.explore.search_agent import FIT_OPTIONS, request_search_tool
+from app.explore.web_search import WebSearchResults, search_web
 
 router = APIRouter(prefix="/api/explore", tags=["explore"])
 
@@ -281,3 +282,13 @@ async def search_with_ai(
         result.searchMode = "ai"
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.post("/search/web", response_model=WebSearchResults)
+def search_beyond_catalogs(
+    payload: AIQuery,
+    response: Response,
+    _user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> WebSearchResults:
+    response.headers["Cache-Control"] = "no-store"
+    return search_web(payload.q)
