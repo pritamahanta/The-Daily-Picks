@@ -40,6 +40,7 @@ class GmailStatus(BaseModel):
     can_import: bool
     can_send: bool
     receipt_sync_enabled: bool
+    order_update_sync_enabled: bool
     last_receipt_sync_at: datetime | None
     last_receipt_sync_succeeded: bool | None
 
@@ -62,6 +63,9 @@ def connection_status(current_user: AuthenticatedUser, response: Response) -> Gm
             can_import=bool(record and record.has_scope(READ_SCOPE)),
             can_send=bool(record and record.has_scope(SEND_SCOPE)),
             receipt_sync_enabled=bool(record and record.receipt_sync_token and record.has_scope(READ_SCOPE)),
+            order_update_sync_enabled=bool(
+                record and record.receipt_sync_token and record.order_update_sync_token and record.has_scope(READ_SCOPE)
+            ),
             last_receipt_sync_at=record.last_receipt_sync_at if record else None,
             last_receipt_sync_succeeded=record.last_receipt_sync_succeeded if record else None,
         )
@@ -84,8 +88,27 @@ def set_receipt_sync(
                 record.receipt_sync_token = record.receipt_sync_token or uuid4()
             else:
                 record.receipt_sync_token = None
+                record.order_update_sync_token = None
                 record.last_receipt_sync_at = None
                 record.last_receipt_sync_succeeded = None
+    response.headers["Cache-Control"] = "no-store"
+    return preference
+
+
+@router.put("/order-update-sync")
+def set_order_update_sync(
+    preference: ReceiptSyncPreference, current_user: AuthenticatedUser, response: Response,
+) -> ReceiptSyncPreference:
+    if preference.enabled and gmail_config() is None:
+        raise HTTPException(status_code=503, detail="Gmail is not configured.")
+    with Session(get_engine()) as session, session.begin():
+        record = session.get(GmailConnection, current_user.id, with_for_update=True)
+        if preference.enabled and (
+            record is None or not record.email or not record.receipt_sync_token or not record.has_scope(READ_SCOPE)
+        ):
+            raise HTTPException(status_code=409, detail="Enable automatic receipt sync before enabling order updates.")
+        if record is not None:
+            record.order_update_sync_token = (record.order_update_sync_token or uuid4()) if preference.enabled else None
     response.headers["Cache-Control"] = "no-store"
     return preference
 

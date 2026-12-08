@@ -12,23 +12,36 @@ from app.database import get_engine
 from app.gmail.models import GmailConnection
 from app.gmail.oauth import gmail_config
 from app.gmail.receipt_import import import_receipts_for_user
+from app.gmail.sync_order_updates import sync_order_updates_for_user
 
 
 def main() -> int:
     if gmail_config() is None:
         print("Gmail is not configured.")
         return 1
-    statement = select(GmailConnection.user_id, GmailConnection.receipt_sync_token).where(
+    statement = select(
+        GmailConnection.user_id,
+        GmailConnection.receipt_sync_token,
+        GmailConnection.order_update_sync_token,
+    ).where(
         GmailConnection.receipt_sync_token.is_not(None)
     )
     with Session(get_engine()) as session:
         accounts = session.execute(statement).all()
 
     added = already_present = skipped = deferred = failed = status_errors = 0
-    for user_id, sync_token in accounts:
+    shipment_updates = pending_refunds = 0
+    for user_id, sync_token, order_token in accounts:
         succeeded = False
         try:
             result = import_receipts_for_user(user_id, sync_token=sync_token)
+            added += result.added
+            already_present += result.already_present
+            skipped += result.skipped
+            if order_token is not None:
+                updates = sync_order_updates_for_user(user_id, sync_token=sync_token, order_token=order_token)
+                shipment_updates += updates.shipments
+                pending_refunds += updates.pending_refunds
         except HTTPException as error:
             if error.status_code == 409:
                 deferred += 1
@@ -38,9 +51,6 @@ def main() -> int:
             failed += 1
         else:
             succeeded = True
-            added += result.added
-            already_present += result.already_present
-            skipped += result.skipped
 
         try:
             with Session(get_engine()) as session, session.begin():
@@ -58,6 +68,7 @@ def main() -> int:
     print(
         f"Gmail sync checked {len(accounts)} opted-in accounts. "
         f"Added {added}, already present {already_present}, skipped {skipped}, "
+        f"shipment updates {shipment_updates}, pending refunds {pending_refunds}, "
         f"deferred {deferred}, failed {failed}, status write errors {status_errors}.",
         flush=True,
     )

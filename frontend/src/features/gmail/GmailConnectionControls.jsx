@@ -47,32 +47,35 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
     setRefresh((previous) => previous + 1)
   }
 
-  async function toggleReceiptSync() {
-    setAction('sync')
+  async function toggleSync(orderUpdates = false) {
+    const setting = orderUpdates ? 'order_update_sync_enabled' : 'receipt_sync_enabled'
+    const endpoint = orderUpdates ? 'order-update-sync' : 'receipt-sync'
+    setAction(endpoint)
     setNotice(null)
     try {
-      const response = await gmailRequest(accessToken, 'receipt-sync', {
+      const response = await gmailRequest(accessToken, endpoint, {
         method: 'PUT',
-        body: { enabled: !connection.receipt_sync_enabled },
+        body: { enabled: !connection[setting] },
       })
       if (!response.ok) {
         const data = await response.json().catch(() => null)
         setNotice({
           error: true,
-          text: typeof data?.detail === 'string' ? data.detail : 'Could not update receipt sync.',
+          text: typeof data?.detail === 'string' ? data.detail : 'Could not update Gmail sync.',
         })
         return
       }
       const { enabled } = await response.json()
-      const updated = { ...connection, receipt_sync_enabled: enabled }
-      if (!enabled) {
+      const updated = { ...connection, [setting]: enabled }
+      if (!orderUpdates && !enabled) {
+        updated.order_update_sync_enabled = false
         updated.last_receipt_sync_at = null
         updated.last_receipt_sync_succeeded = null
       }
       setConnection(updated)
       onConnectionChange?.(updated)
     } catch {
-      setNotice({ error: true, text: 'Could not confirm the receipt sync change. Check the connection.' })
+      setNotice({ error: true, text: 'Could not confirm the Gmail sync change. Check the connection.' })
     } finally {
       setAction('')
     }
@@ -148,7 +151,7 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
           <p className="text-stone-700">Background receipts appear here for review when the sync job runs.</p>
           <button
             type="button"
-            onClick={toggleReceiptSync}
+            onClick={() => toggleSync()}
             disabled={!!action || disabled}
             aria-pressed={connection.receipt_sync_enabled}
             className="underline underline-offset-4 disabled:opacity-60"
@@ -156,7 +159,7 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
             Automatic receipt sync
           </button>
           <span className="ml-2 text-stone-700" role="status">
-            {action === 'sync' ? 'Saving…' : connection.receipt_sync_enabled ? 'On' : 'Off'}
+            {action === 'receipt-sync' ? 'Saving…' : connection.receipt_sync_enabled ? 'On' : 'Off'}
           </span>
           {connection.receipt_sync_enabled && (
             <p className="text-stone-700">
@@ -169,6 +172,27 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
                 </>
               ) : 'Waiting for the first sync.'}
             </p>
+          )}
+          {connection.receipt_sync_enabled && typeof connection.order_update_sync_enabled === 'boolean' && (
+            <div className="space-y-2 border-t border-stone-300 pt-3">
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleSync(true)}
+                  disabled={!!action || disabled}
+                  aria-pressed={connection.order_update_sync_enabled}
+                  className="underline underline-offset-4 disabled:opacity-60"
+                >
+                  Automatic order updates
+                </button>
+                <span className="ml-2 text-stone-700" role="status">
+                  {action === 'order-update-sync' ? 'Saving…' : connection.order_update_sync_enabled ? 'On' : 'Off'}
+                </span>
+              </div>
+              <p className="text-stone-700">
+                Apply verified shipment updates and record pending refunds from supported stores’ emails from the last 30 days.
+              </p>
+            </div>
           )}
         </div>
       )}

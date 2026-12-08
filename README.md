@@ -167,6 +167,12 @@ It checks opted-in accounts immediately and waits 15 minutes after each complete
 
 In **Gmail receipt access**, click **Check connection** to see the latest background sync result and time. Click **Refresh inbox** to load drafts added by the worker.
 
+## Automatic Gmail order updates
+
+Apply migration `0021` from `backend/` with `python -m alembic upgrade head`. Restart both the web service and the Gmail sync worker with the updated code. In **Orders → Receipt inbox → Gmail receipt access**, turn on **Automatic receipt sync**, then **Automatic order updates**. Order updates start off for every account and use the existing Gmail read access.
+
+The worker checks recent notices for supported retailers and requires Gmail's sender authentication, one matching order, and a distinct tracking or refund reference. It records shipments and advances known packages to delivered. It records refunds as pending until you confirm receipt of the money. Repeat notices do not create more shipments or refunds with the same reference. Use the preview controls to review cancellations and matched notices that could not be applied.
+
 ## Preview Gmail shipment updates
 
 After granting receipt access, open **Receipt inbox → Gmail receipt access** and click **Check shipment emails**. The app checks up to 20 recent shipment notices from the last 30 days and returns suggestions only when the sender display name and order number match exactly one saved purchase. Verify the original email, then use **View shipments** on the match to add or edit a shipment. Previewing makes no changes to purchases or shipments.
