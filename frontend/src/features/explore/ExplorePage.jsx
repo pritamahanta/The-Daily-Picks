@@ -10,9 +10,12 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
 
   return (
     <main aria-labelledby="explore-heading" className="mx-auto w-full max-w-[100rem] px-4 py-7 sm:px-8 sm:py-10">
-      <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="mb-5 font-serif text-5xl leading-none tracking-tight sm:mb-8 sm:text-7xl">
-        Explore
-      </h1>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-8">
+        <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="font-serif text-5xl leading-none tracking-tight sm:text-7xl">
+          Explore
+        </h1>
+        {accessToken && <a href="#/preferences" className="text-sm underline underline-offset-4">Shopping preferences</a>}
+      </div>
       {accessToken && term ? (
         <ExploreResults key={term} term={term} accessToken={accessToken} />
       ) : (

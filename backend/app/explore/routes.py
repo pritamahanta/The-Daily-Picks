@@ -9,13 +9,15 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.current_user import CurrentUser, get_current_user
+from app.explore.ranking import color_words, has_styles, is_style, padded_words, preference_score, preferences_for_query
 from app.explore.search_agent import FIT_OPTIONS, request_search_tool
 from app.database import get_engine
+from app.preferences.profile import PreferenceProfile, load_preferences
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
 from app.stores.models import SavedStore
 
@@ -27,12 +29,12 @@ MAX_RESPONSE_BYTES = 1_000_000
 
 
 _BUDGET = re.compile(
-    r"(?P<comparison>under|below|less\s+than|up\s+to|at\s+most|max(?:imum)?)"
+    r"\b(?P<comparison>under|below|less\s+than|up\s+to|at\s+most|max(?:imum)?|budget(?:\s+(?:is|of))?)"
     r"\s+(?:₹|INR\s*|Rs\.?\s*)?\s*(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)"
     r"\s*(?P<thousands>k\b)?(?:\s*(?:rupees|INR)\b)?(?!\d|[.,]\d)",
     re.IGNORECASE,
 )
-_STOP_WORDS = set("a an and buy find for from i looking me or please show some the to want with".split())
+_STOP_WORDS = set("a an and buy find for from i looking me my or please show some the to want with".split())
 _FITS = set(FIT_OPTIONS)
 _AUDIENCES = {"men", "women", "boys", "girls", "unisex"}
 _AUDIENCE_PATTERN = re.compile(r"\b(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
@@ -49,6 +51,7 @@ _PLURALS = {
     "polos": "polo",
     "kurtas": "kurta",
     "kurtis": "kurti",
+    "grey": "gray",
 }
 
 
@@ -64,6 +67,7 @@ class Product(BaseModel):
     image: str
     ratio: float
     url: str
+    max_price: Decimal | None = Field(default=None, exclude=True)
 
 
 class SearchResults(BaseModel):
@@ -73,6 +77,7 @@ class SearchResults(BaseModel):
     unavailableStores: list[str]
     searchMode: Literal["keyword", "ai"] = "keyword"
     scope: Literal["saved", "no_stores", "no_catalogs", "retailer_not_saved"] = "saved"
+    rankedWithPreferences: bool = False
 
 
 class AIQuery(BaseModel):
@@ -133,8 +138,11 @@ def normalize_product(
     if not all(isinstance(value, str) and value.strip() for value in (title, raw_url, raw_image)):
         return None
 
+    body = item.get("body")
+    description = plain_text(body)[:420] if isinstance(body, str) else ""
     title_words = set(words(title))
-    if not set(required) <= title_words:
+    missing = set(required) - title_words
+    if missing and any(not is_style(word) or not has_styles(padded_words(description), (word,)) for word in missing):
         return None
 
     link = urlsplit(raw_url)
@@ -163,8 +171,6 @@ def normalize_product(
     if limit is not None and (maximum > limit or (strict and maximum == limit)):
         return None
 
-    body = item.get("body")
-    description = plain_text(body)[:420] if isinstance(body, str) else ""
     missing_fit = [word for word in fit if word not in title_words | set(words(description))]
     tags = item.get("tags")
     tags = [tag.lower().strip() for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else []
@@ -182,6 +188,7 @@ def normalize_product(
         category=category_for(title_words),
         description=description,
         price=float(minimum),
+        max_price=maximum,
         priceFrom=minimum != maximum,
         preOrder=pre_order,
         fitNote=f"Listing does not confirm: {', '.join(missing_fit)}." if missing_fit else "",
@@ -244,7 +251,7 @@ def saved_store_urls(user_id: UUID) -> list[str]:
 
 async def search_live(
     storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool,
-    *, query: str,
+    *, query: str, preferences: PreferenceProfile,
 ) -> SearchResults:
     if not required and not fit:
         return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
@@ -259,13 +266,18 @@ async def search_live(
     if not searched:
         raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
 
-    ranked = [(position, product) for batch in batches if batch is not None for position, product in enumerate(batch)]
-    ranked.sort(key=lambda match: (bool(match[1].fitNote), match[0]))
+    ranked = [
+        (position, preference_score(preferences, product.name, product.description, product.max_price), product)
+        for batch in batches if batch is not None
+        for position, product in enumerate(batch)
+    ]
+    ranked.sort(key=lambda match: (bool(match[2].fitNote), -match[1], match[0]))
     return SearchResults(
-        products=[product for _, product in ranked],
+        products=[product for _, _, product in ranked],
         budgetApplied=limit is not None,
         searchedStores=searched,
         unavailableStores=unavailable,
+        rankedWithPreferences=any(score > 0 for _, score, _ in ranked),
     )
 
 
@@ -317,10 +329,20 @@ async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> Sea
                 if can_apply_plan:
                     limit, strict = Decimal(plan.max_price_inr), plan.exclusive
         if planned_terms and can_apply_plan:
-            required = planned_terms
-            fit = list(dict.fromkeys([*fit, *planned_fit, *plan.fit]))
+            explicit_colors = [term for term in required if color_words(term)]
+            explicit_styles = [term for term in required if is_style(term)]
+            if explicit_colors:
+                planned_terms = [term for term in planned_terms if not color_words(term)]
+            if explicit_styles:
+                planned_terms = [term for term in planned_terms if not is_style(term)]
+            required = list(dict.fromkeys([*planned_terms, *explicit_colors, *explicit_styles]))
+            fit = fit or list(dict.fromkeys([*planned_fit, *plan.fit]))
             mode = "ai"
 
-    result = await search_live(storefronts, required, fit, limit, strict, query=search_text)
+    profile = await asyncio.to_thread(load_preferences, user_id)
+    preferences = preferences_for_query(
+        profile, search_text, budget_specified=limit is not None, fit_specified=bool(fit),
+    )
+    result = await search_live(storefronts, required, fit, limit, strict, query=search_text, preferences=preferences)
     result.searchMode = mode
     return result

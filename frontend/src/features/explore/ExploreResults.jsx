@@ -72,7 +72,10 @@ export default function ExploreResults({ term, accessToken }) {
   return (
     <>
       {searched.length > 0 && (
-        <p className="mb-4 text-sm text-stone-700">Searched your stores · {searched.join(', ')}</p>
+        <p className="mb-4 text-sm text-stone-700">
+          Searched your stores · {searched.join(', ')}
+          {result.rankedWithPreferences && order === 'relevance' && ' · Ranked using your preferences'}
+        </p>
       )}
       {(result.error || unavailable.length > 0) && (
         <p role="status" className="mb-4 text-sm text-stone-700">

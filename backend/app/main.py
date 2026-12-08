@@ -23,6 +23,7 @@ from app.gmail.receipt_import import router as gmail_receipt_import_router
 from app.gmail.routes import router as gmail_router
 from app.gmail.sending import router as gmail_send_router
 from app.login import router as login_router
+from app.preferences.routes import router as preferences_router
 from app.purchases.routes import router as purchases_router
 from app.receipts.addresses import router as receipt_addresses_router
 from app.receipts.inbox import router as receipt_inbox_router
@@ -43,6 +44,7 @@ app.include_router(login_router)
 app.include_router(current_user_router)
 app.include_router(stores_router)
 app.include_router(collections_router)
+app.include_router(preferences_router)
 app.include_router(purchases_router)
 app.include_router(shipments_router)
 app.include_router(refunds_router)

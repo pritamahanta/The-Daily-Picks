@@ -90,6 +90,12 @@ Open a result in Explore and choose **Save to collection**. In **Collections**, 
 
 Apply migration `0019` with `python -m alembic upgrade head` against the app's PostgreSQL database before deploying this release.
 
+## Shopping preferences
+
+Open **Preferences** to set a usual per-item budget and favorite fits, colors, and styles. Explore boosts matches using those choices. A usual budget affects ranking, while a maximum in the search filters qualifying prices. Preferences are optional and stay in the app.
+
+Apply migration `0020` with `python -m alembic upgrade head` against the app's database before deploying this release.
+
 ## Order assistant
 
 Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).

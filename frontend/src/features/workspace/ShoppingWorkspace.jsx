@@ -4,6 +4,7 @@ import CollectionsPanel from '../collections/CollectionsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
+import PreferencesPanel from '../preferences/PreferencesPanel.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
@@ -20,6 +21,7 @@ const pages = [
   { href: '#/receipts', label: 'Receipt inbox' },
   { href: '#/stores', label: 'My Stores' },
   { href: '#/collections', label: 'Collections' },
+  { href: '#/preferences', label: 'Preferences' },
   { href: '#/ask', label: 'Ask' },
 ]
 
@@ -106,6 +108,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/collections' && <CollectionsPanel accessToken={accessToken} collectionId={query.get('collection')} />}
+          {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}
