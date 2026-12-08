@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
+from app.stores.catalogs import STOREFRONTS, catalog_for_url
 from app.stores.models import SavedStore
 
 
@@ -48,6 +49,27 @@ class SavedStoreResponse(BaseModel):
     name: str
     website_url: str
     created_at: datetime
+    catalog_name: str | None = None
+
+
+def store_response(store: SavedStore) -> SavedStoreResponse:
+    catalog = catalog_for_url(store.website_url)
+    return SavedStoreResponse(
+        id=store.id, name=store.name, website_url=store.website_url, created_at=store.created_at,
+        catalog_name=catalog.name if catalog else None,
+    )
+
+
+class SearchableCatalog(BaseModel):
+    name: str
+    website_url: str
+
+
+@router.get("/catalogs")
+def list_catalogs(
+    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> list[SearchableCatalog]:
+    return [SearchableCatalog(name=store.name, website_url=store.origin) for store in STOREFRONTS]
 
 
 @router.get("")
@@ -62,7 +84,7 @@ def list_stores(
     )
     with Session(get_engine()) as session:
         stores = [
-            SavedStoreResponse.model_validate(store)
+            store_response(store)
             for store in session.scalars(statement)
         ]
 
@@ -89,4 +111,4 @@ def save_store(
         store = session.scalars(statement).one_or_none()
         if store is None:
             raise HTTPException(status_code=409, detail="This store URL is already saved")
-        return SavedStoreResponse.model_validate(store)
+        return store_response(store)

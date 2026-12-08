@@ -17,7 +17,7 @@ const pages = [
   { href: '#/overview', label: 'Overview' },
   { href: '#/purchases', label: 'Purchases' },
   { href: '#/receipts', label: 'Receipt inbox' },
-  { href: '#/stores', label: 'Stores' },
+  { href: '#/stores', label: 'My Stores' },
   { href: '#/ask', label: 'Ask' },
 ]
 

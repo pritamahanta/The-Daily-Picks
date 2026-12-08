@@ -78,13 +78,11 @@ Render's Free web service sleeps after inactivity, so the first request can be s
 
 Run Gmail sync separately from the web service. For a beta, the worker can run from a trusted machine with the hosted database URL and the same Gmail configuration, including the same token key. Run `python -m app.gmail.sync_receipts --interval-minutes 15` from `backend/`. If you want Render to run the job, create a separately billed Docker cron job with the same configuration and override its Docker Command to `python -m app.gmail.sync_receipts` for one pass per scheduled run. See [Render cron jobs](https://render.com/docs/cronjobs).
 
-## Explore web search
+## Search your stores
 
-Set `GEMINI_API_KEY` in the backend environment to enable AI query planning in Explore. The default model is `gemini-3.5-flash-lite`, and `GEMINI_MODEL` can override it. Your Ask configuration is independent.
+Sign in and open **My Stores** to save a connected catalog or a store website. Explore searches only the connected catalogs saved to your account. Stores without a connected catalog remain available as saved links. Use the store filter and lowest-price sort to compare results, then open the retailer listing to shop.
 
-Set `TAVILY_API_KEY` from a [Tavily Developer account](https://app.tavily.com/) to enable signed-in web discovery. Use the free plan for development and do not enable paid usage. Explore makes one basic Tavily request per web search. It sends the search query, while saved-store matching happens in the app. Catalog search remains available when web discovery is unavailable.
-
-Web results link to cited retailer product pages. Their prices and availability must be checked at the retailer. Confirmed catalog prices remain subject to the search budget.
+The backend uses `GEMINI_API_KEY` for optional AI query planning and falls back to keyword matching. No web search API key is required.
 
 ## Order assistant
 

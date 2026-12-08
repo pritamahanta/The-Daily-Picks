@@ -9,6 +9,13 @@ export function listStores(accessToken, signal) {
   })
 }
 
+export function listCatalogs(accessToken, signal) {
+  return fetch(`${storesUrl}/catalogs`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  })
+}
+
 export function saveStore(accessToken, store) {
   return fetch(storesUrl, {
     method: 'POST',

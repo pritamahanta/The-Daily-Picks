@@ -1,0 +1,39 @@
+from dataclasses import dataclass
+import re
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class Storefront:
+    name: str
+    origin: str
+    mention: re.Pattern[str]
+    audience: str | None = None
+
+
+STOREFRONTS = (
+    Storefront("5feet11", "https://www.5feet11.com", re.compile(r"\b5\s*feet\s*11\b", re.I)),
+    Storefront("Bonkers Corner", "https://www.bonkerscorner.com", re.compile(r"\bbonkers(?:\s*corner)?\b", re.I)),
+    Storefront(
+        "Libas", "https://www.libas.in", re.compile(r"\blibas\b", re.I),
+        audience="women",
+    ),
+    Storefront(
+        "House of Chikankari", "https://www.houseofchikankari.in", re.compile(r"\bhouse\s+of\s+chikankari\b", re.I),
+    ),
+)
+
+
+def catalog_for_url(url: str) -> Storefront | None:
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not host or parsed.username is not None or parsed.password is not None:
+        return None
+    host = host.lower().removeprefix("www.")
+    return next(
+        (store for store in STOREFRONTS if urlsplit(store.origin).hostname.removeprefix("www.") == host),
+        None,
+    )

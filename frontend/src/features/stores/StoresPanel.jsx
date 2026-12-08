@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { listStores, saveStore } from './storesApi.js'
+import { listCatalogs, listStores, saveStore } from './storesApi.js'
 
 export default function StoresPanel({ accessToken }) {
   const [stores, setStores] = useState(null)
+  const [catalogs, setCatalogs] = useState([])
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
@@ -28,6 +29,14 @@ export default function StoresPanel({ accessToken }) {
     }
 
     loadStores()
+    listCatalogs(accessToken, controller.signal)
+      .then((response) => response.ok ? response.json() : [])
+      .then((available) => {
+        if (!controller.signal.aborted) setCatalogs(available)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCatalogs([])
+      })
     return () => controller.abort()
   }, [accessToken, loadAttempt])
 
@@ -35,14 +44,18 @@ export default function StoresPanel({ accessToken }) {
     event.preventDefault()
     const form = event.currentTarget
     const fields = new FormData(form)
+    if (await persistStore({
+      name: fields.get('name').trim(),
+      website_url: fields.get('website_url').trim(),
+    })) form.reset()
+  }
+
+  async function persistStore(store) {
     setSaveError('')
     setSaving(true)
 
     try {
-      const response = await saveStore(accessToken, {
-        name: fields.get('name').trim(),
-        website_url: fields.get('website_url').trim(),
-      })
+      const response = await saveStore(accessToken, store)
       if (response.status === 409) {
         setSaveError('You already saved this store URL.')
         return
@@ -57,9 +70,9 @@ export default function StoresPanel({ accessToken }) {
       }
       if (!response.ok) throw new Error('Save failed')
 
-      const store = await response.json()
-      setStores((previous) => [store, ...previous])
-      form.reset()
+      const saved = await response.json()
+      setStores((previous) => [saved, ...previous])
+      return true
     } catch {
       setSaveError('Could not save the store. Try again.')
     } finally {
@@ -72,8 +85,12 @@ export default function StoresPanel({ accessToken }) {
     setLoadAttempt((previous) => previous + 1)
   }
 
+  const savedCatalogs = new Set(stores?.map((store) => store.catalog_name))
+  const availableCatalogs = catalogs.filter((catalog) => !savedCatalogs.has(catalog.name))
+
   return (
     <div>
+      <p className="text-sm text-stone-700">Explore searches the catalogs of the stores you save here.</p>
       {loadError ? (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
           <p role="alert" className="text-red-800">{loadError}</p>
@@ -98,9 +115,28 @@ export default function StoresPanel({ accessToken }) {
                     {store.name}
                   </a>
                   <p className="mt-1 break-all text-xs text-stone-700">{store.website_url}</p>
+                  <p className="mt-1 text-xs text-stone-700">
+                    {store.catalog_name ? 'Searchable in Explore' : 'Catalog search unavailable'}
+                  </p>
                 </li>
               ))}
             </ul>
+          )}
+          {availableCatalogs.length > 0 && (
+            <section aria-labelledby="searchable-stores-heading" className="mt-6 border-t border-stone-300 pt-5">
+              <h2 id="searchable-stores-heading" className="text-sm font-semibold">Add searchable stores</h2>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {availableCatalogs.map((catalog) => (
+                  <button
+                    key={catalog.website_url}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => persistStore(catalog)}
+                    className="min-h-10 rounded-sm border border-stone-400 px-3 text-sm hover:bg-[#eee8de] disabled:opacity-60"
+                  >Add {catalog.name}</button>
+                ))}
+              </div>
+            </section>
           )}
           <form className="mt-6 grid gap-4" onSubmit={addStore} aria-busy={saving}>
             <label className="grid gap-2 text-sm font-medium">
