@@ -71,6 +71,9 @@ export default function ExploreResults({ term, accessToken }) {
 
   return (
     <>
+      {result.searchMode === 'ai' && order === 'relevance' && candidates.length > 0 && (
+        <p className="mb-2 text-sm font-medium">AI-ranked matches</p>
+      )}
       {searched.length > 0 && (
         <p className="mb-4 text-sm text-stone-700">
           Searched your stores · {searched.join(', ')}
@@ -167,6 +170,7 @@ export default function ExploreResults({ term, accessToken }) {
               <p className="wrap-anywhere text-sm font-medium text-stone-700">{selected.brand}</p>
               <h2 id="explore-product-name" className="mt-2 wrap-anywhere font-serif text-3xl leading-tight tracking-tight">{selected.name}</h2>
               {selected.description && <p className="mt-3 text-sm leading-relaxed">{selected.description}</p>}
+              {selected.matchReason && <p className="mt-3 text-sm text-stone-700">{selected.matchReason}</p>}
               {selected.price && <p className="mt-4 text-lg font-semibold">{selected.priceFrom ? 'From ' : ''}{rupees.format(selected.price)}</p>}
               {selected.preOrder && <p className="mt-2 text-sm">Pre-order</p>}
               {selected.fitNote && <p className="mt-2 text-sm">{selected.fitNote}</p>}

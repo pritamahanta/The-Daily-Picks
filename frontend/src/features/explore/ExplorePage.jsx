@@ -16,6 +16,11 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
         </h1>
         {accessToken && <a href="#/preferences" className="text-sm underline underline-offset-4">Shopping preferences</a>}
       </div>
+      {accessToken && (
+        <p className="mb-4 text-xs text-stone-700">
+          Gemini uses your query, shopping preferences, and recent saved and purchased product names to rank matches.
+        </p>
+      )}
       {accessToken && term ? (
         <ExploreResults key={term} term={term} accessToken={accessToken} />
       ) : (

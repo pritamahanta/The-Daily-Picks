@@ -2,8 +2,8 @@ import asyncio
 import html
 import json
 import re
-from collections import defaultdict
 from decimal import Decimal
+from itertools import zip_longest
 from typing import Annotated, Literal
 from uuid import UUID
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -14,15 +14,12 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.assistant.provider import load_assistant_provider
 from app.current_user import CurrentUser, get_current_user
-from app.collections.history import recent_saved_products
-from app.explore.ranking import (
-    color_words, has_styles, is_style, padded_words, preference_score,
-    preferences_for_query, saved_product_traits, saved_signal_groups,
-)
-from app.explore.search_agent import FIT_OPTIONS, request_search_tool
 from app.database import get_engine
-from app.preferences.profile import PreferenceProfile, load_preferences
+from app.explore.keyword_matching import has_styles, is_style, padded_words
+from app.explore.search_agent import FIT_OPTIONS, run_search_agent
+from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
 from app.stores.models import SavedStore
 
@@ -30,13 +27,21 @@ router = APIRouter(prefix="/api/explore", tags=["explore"])
 
 SHOPIFY_CDN = "cdn.shopify.com"
 RESULT_LIMIT = 10
+AGENT_BATCH_LIMIT = 16
 MAX_RESPONSE_BYTES = 1_000_000
 
 
+_RUPEE_AMOUNT = (
+    r"(?:₹\s*|INR\s*|Rs\.?\s*)?(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)"
+    r"\s*(?P<thousands>k\b)?(?:\s*(?:rupees|INR)\b)?(?!\d|[.,]\d)"
+)
 _BUDGET = re.compile(
-    r"\b(?P<comparison>under|below|less\s+than|up\s+to|at\s+most|max(?:imum)?|budget(?:\s+(?:is|of))?)"
-    r"\s+(?:₹|INR\s*|Rs\.?\s*)?\s*(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)"
-    r"\s*(?P<thousands>k\b)?(?:\s*(?:rupees|INR)\b)?(?!\d|[.,]\d)",
+    r"(?:\b(?P<comparison>under|below|less\s+than|up\s*to|within|at\s+most|no\s+more\s+than|"
+    r"max(?:imum)?|budget|can\s+spend|can\s+afford)(?:\s+(?:is|of))?|<=|≤)\s*" + _RUPEE_AMOUNT,
+    re.IGNORECASE,
+)
+_BUDGET_SUFFIX = re.compile(
+    r"(?<![\w.,])" + _RUPEE_AMOUNT + r"\s*(?:or\s+less|or\s+below|max(?:imum)?|budget)\b",
     re.IGNORECASE,
 )
 _STOP_WORDS = set("a an and buy find for from i looking me my or please show some the to want with".split())
@@ -45,8 +50,6 @@ _AUDIENCES = {"men", "women", "boys", "girls", "unisex"}
 _AUDIENCE_PATTERN = re.compile(r"\b(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
 _TITLE_AUDIENCE = re.compile(r"^(?:hoc\s+)?(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
 _TEE_PATTERN = re.compile(r"\bt[- ]?shirts?\b")
-_BUDGET_CUE = re.compile(r"\b(?:budget|spend|afford|got|have)\b|₹|\b(?:inr|rs|rupees)\b", re.I)
-_AMOUNT = re.compile(r"(?<![\w.,])(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)(?:\s*(?P<thousands>k\b))?(?!\w|[.,]\d)", re.I)
 _PLURALS = {
     "hoodies": "hoodie",
     "shirts": "shirt",
@@ -69,6 +72,7 @@ class Product(BaseModel):
     priceFrom: bool
     preOrder: bool
     fitNote: str = ""
+    matchReason: str | None = None
     image: str
     ratio: float
     url: str
@@ -96,16 +100,16 @@ def words(value: str) -> list[str]:
 
 
 def parse_query(query: str) -> tuple[list[str], list[str], Decimal | None, bool]:
-    budgets = list(_BUDGET.finditer(query))
     limits = [
         (
             Decimal(budget["amount"].replace(",", "")) * (1000 if budget["thousands"] else 1),
-            " ".join(budget["comparison"].lower().split()) in {"under", "below", "less than"},
+            " ".join((budget.groupdict().get("comparison") or "").lower().split()) in {"under", "below", "less than"},
         )
-        for budget in budgets
+        for pattern in (_BUDGET, _BUDGET_SUFFIX)
+        for budget in pattern.finditer(query)
     ]
     limit, strict = min(limits, key=lambda item: (item[0], not item[1])) if limits else (None, False)
-    search_text = _AUDIENCE_PATTERN.sub(" ", _BUDGET.sub(" ", query))
+    search_text = _AUDIENCE_PATTERN.sub(" ", _BUDGET_SUFFIX.sub(" ", _BUDGET.sub(" ", query)))
     terms = list(dict.fromkeys(word for word in words(search_text) if word not in _STOP_WORDS))
     required = [word for word in terms if word not in _FITS]
     fit = [word for word in terms if word in _FITS]
@@ -223,16 +227,19 @@ def fetch_products(storefront: Storefront, query: str) -> list:
 
 
 def search_storefront(
-    storefront: Storefront, required: list[str], fit: list[str], limit: Decimal | None, strict: bool, audience: set[str]
+    storefront: Storefront, keywords: list[str], fit: list[str], limit: Decimal | None, strict: bool,
+    audience: set[str], *, match_keywords: bool,
 ) -> list[Product] | None:
     try:
-        entries = fetch_products(storefront, " ".join(required or fit))
+        entries = fetch_products(storefront, " ".join(keywords or fit))
     except (OSError, KeyError, TypeError, ValueError):
         return None
     products = {}
     for entry in entries:
         try:
-            product = normalize_product(storefront, entry, required, fit, limit, strict, audience)
+            product = normalize_product(
+                storefront, entry, keywords if match_keywords else [], fit, limit, strict, audience,
+            )
         except ValueError:
             continue
         if product:
@@ -256,58 +263,27 @@ def saved_store_urls(user_id: UUID) -> list[str]:
 
 
 async def search_live(
-    storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool,
-    *, query: str, profile: PreferenceProfile, saved_products: list[tuple[str, str]],
+    storefronts: tuple[Storefront, ...], keywords: list[str], fit: list[str], limit: Decimal | None, strict: bool,
+    *, query: str, match_keywords: bool,
 ) -> SearchResults:
-    if not required and not fit:
+    if not keywords and not fit:
         return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
 
     audience = set(_AUDIENCE_PATTERN.findall(query.lower()))
     batches = await asyncio.gather(*(
-        asyncio.to_thread(search_storefront, storefront, required, fit, limit, strict, audience)
+        asyncio.to_thread(
+            search_storefront, storefront, keywords, fit, limit, strict, audience, match_keywords=match_keywords,
+        )
         for storefront in storefronts
     ))
     searched = [storefront.name for storefront, batch in zip(storefronts, batches) if batch is not None]
     unavailable = [storefront.name for storefront, batch in zip(storefronts, batches) if batch is None]
-    if not searched:
-        raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
-
-    preferences = preferences_for_query(profile, query, budget_specified=limit is not None, fit_specified=bool(fit))
-    groups = saved_signal_groups(profile, query, bool(fit))
-    saved_by_category = defaultdict(list)
-    for url, name in saved_products:
-        category = category_for(set(words(name)))
-        traits = saved_product_traits(name, "", groups)
-        if traits and category != "Other":
-            saved_by_category[category].append((url, traits))
-
-    ranked = []
-    for batch in batches:
-        for position, product in enumerate(batch or []):
-            score = preference_score(preferences, product.name, product.description, product.max_price)
-            ranked.append((position, score, product))
-    ranked.sort(key=lambda match: (bool(match[2].fitNote), -match[1], match[0]))
-
-    ranked_with_saves = False
-    if saved_by_category:
-        baseline = [product.url for _, _, product in ranked]
-
-        def compare_saved(match: tuple[int, int, Product]) -> tuple[bool, int, int]:
-            _, score, product = match
-            peers = saved_by_category.get(product.category, [])
-            traits = saved_product_traits(product.name, product.description, groups) if peers else set()
-            overlap = max((len(traits & saved) for url, saved in peers if url != product.url), default=0)
-            return bool(product.fitNote), -score, -overlap
-
-        ranked.sort(key=compare_saved)
-        ranked_with_saves = baseline != [product.url for _, _, product in ranked]
+    products = [product for row in zip_longest(*(batch or [] for batch in batches)) for product in row if product]
     return SearchResults(
-        products=[product for _, _, product in ranked],
+        products=sorted(products, key=lambda product: bool(product.fitNote)) if match_keywords else products,
         budgetApplied=limit is not None,
         searchedStores=searched,
         unavailableStores=unavailable,
-        rankedWithPreferences=any(score > 0 for _, score, _ in ranked),
-        rankedWithSaves=ranked_with_saves,
     )
 
 
@@ -343,38 +319,73 @@ async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> Sea
             products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[], scope=scope,
         )
 
-    mode = "keyword"
-    plan = await asyncio.to_thread(request_search_tool, query) if use_ai and (required or fit) else None
-    if plan:
-        _, keywords = named_storefronts(plan.keywords)
-        planned_terms, planned_fit, _, _ = parse_query(keywords)
-        can_apply_plan = True
-        if limit is None and _BUDGET_CUE.search(search_text):
-            amounts = {
-                Decimal(match["amount"].replace(",", "")) * (1000 if match["thousands"] else 1)
-                for match in _AMOUNT.finditer(search_text)
-            }
-            if amounts:
-                can_apply_plan = bool(plan.max_price_inr) and amounts == {Decimal(plan.max_price_inr)}
-                if can_apply_plan:
-                    limit, strict = Decimal(plan.max_price_inr), plan.exclusive
-        if planned_terms and can_apply_plan:
-            explicit_colors = [term for term in required if color_words(term)]
-            explicit_styles = [term for term in required if is_style(term)]
-            if explicit_colors:
-                planned_terms = [term for term in planned_terms if not color_words(term)]
-            if explicit_styles:
-                planned_terms = [term for term in planned_terms if not is_style(term)]
-            required = list(dict.fromkeys([*planned_terms, *explicit_colors, *explicit_styles]))
-            fit = fit or list(dict.fromkeys([*planned_fit, *plan.fit]))
-            mode = "ai"
+    provider = load_assistant_provider("gemini") if use_ai and (required or fit) else None
+    if provider and provider.api_key:
+        products: dict[int, Product] = {}
+        seen_urls: set[str] = set()
+        searched: set[str] = set()
+        unavailable: set[str] = set()
+        tool_queries: set[tuple[str, ...]] = set()
 
-    profile, saved_products = await asyncio.gather(
-        asyncio.to_thread(load_preferences, user_id),
-        asyncio.to_thread(recent_saved_products, user_id),
-    )
+        async def search_catalogs(phrase: str) -> dict:
+            _, phrase = named_storefronts(phrase)
+            terms, planned_fit, _, _ = parse_query(phrase)
+            terms = [term for term in terms if not term.isdigit()]
+            keywords = tuple(sorted(terms or planned_fit))
+            if not keywords or keywords in tool_queries:
+                return {"products": [], "repeated_or_empty_query": True}
+            tool_queries.add(keywords)
+            batch = await search_live(
+                storefronts, terms or planned_fit, fit, limit, strict, query=search_text, match_keywords=False,
+            )
+            searched.update(batch.searchedStores)
+            unavailable.update(batch.unavailableStores)
+            new_products = []
+            for product in batch.products:
+                if product.url in seen_urls:
+                    continue
+                identifier = len(products) + 1
+                seen_urls.add(product.url)
+                products[identifier] = product
+                new_products.append({
+                    "id": identifier,
+                    "name": product.name,
+                    "store": product.brand,
+                    "description": product.description[:240],
+                    "price_inr": product.price,
+                    "highest_variant_price_inr": float(product.max_price) if product.priceFrom else product.price,
+                    "fit_note": product.fitNote,
+                    "pre_order": product.preOrder,
+                })
+                if len(new_products) == AGENT_BATCH_LIMIT:
+                    break
+            return {"products": new_products, "unavailable_stores": batch.unavailableStores}
+
+        context = await asyncio.to_thread(load_shopping_context, user_id)
+        context["stores"] = [store.name for store in storefronts]
+        ranking = await run_search_agent(provider, query, context, search_catalogs)
+        if searched:
+            ranked_products = []
+            seen_ids = set()
+            if ranking is not None:
+                for match in ranking.matches:
+                    if match.id in products and match.id not in seen_ids:
+                        ranked_products.append(products[match.id].model_copy(update={"matchReason": match.reason}))
+                        seen_ids.add(match.id)
+            ranked = ranking is not None and (not ranking.matches or bool(ranked_products))
+            return SearchResults(
+                products=ranked_products if ranked else list(products.values()),
+                budgetApplied=limit is not None,
+                searchedStores=[store.name for store in storefronts if store.name in searched],
+                unavailableStores=[store.name for store in storefronts if store.name in unavailable and store.name not in searched],
+                searchMode="ai" if ranked else "keyword",
+            )
+        if unavailable:
+            raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
+
     result = await search_live(
-        storefronts, required, fit, limit, strict, query=search_text, profile=profile, saved_products=saved_products,
+        storefronts, required, fit, limit, strict, query=search_text, match_keywords=True,
     )
-    result.searchMode = mode
+    if result.unavailableStores and not result.searchedStores:
+        raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
     return result

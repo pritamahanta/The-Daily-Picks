@@ -82,7 +82,7 @@ Run Gmail sync separately from the web service. For a beta, the worker can run f
 
 Sign in and open **My Stores** to save a connected catalog or a store website. Explore searches only the connected catalogs saved to your account. Stores without a connected catalog remain available as saved links. Use the store filter and lowest-price sort to compare results, then open the retailer listing to shop.
 
-The backend uses `GEMINI_API_KEY` for optional AI query planning and falls back to keyword matching. No web search API key is required.
+Explore uses the existing `GEMINI_API_KEY` to search saved catalogs, refine the keywords once when useful, and rank real listings. The search sends the query, shopping preferences, and recent saved and purchased product names to Gemini. Store selection and explicit price caps are enforced by the backend. Explore can still return store results when Gemini is unavailable.
 
 ## Product collections
 
@@ -92,7 +92,7 @@ Apply migration `0019` with `python -m alembic upgrade head` against the app's P
 
 ## Shopping preferences
 
-Open **Preferences** to set a usual per-item budget and favorite fits, colors, and styles. Explore boosts matches using those choices. A usual budget affects ranking, while a maximum in the search filters qualifying prices. Preferences are optional and stay in the app.
+Open **Preferences** to set a usual per-item budget and favorite fits, colors, and styles. Explore boosts matches using those choices. A usual budget affects ranking, while a maximum in the search filters qualifying prices. Preferences are optional.
 
 Apply migration `0020` with `python -m alembic upgrade head` against the app's database before deploying this release.
 
