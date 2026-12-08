@@ -3,9 +3,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, HttpUrl, StringConstraints, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.current_user import CurrentUser, get_current_user
@@ -112,3 +114,46 @@ def save_store(
         if store is None:
             raise HTTPException(status_code=409, detail="This store URL is already saved")
         return store_response(store)
+
+
+@router.put("/{store_id}")
+def update_store(
+    store_id: UUID,
+    payload: SaveStoreRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SavedStoreResponse:
+    statement = (
+        update(SavedStore)
+        .where(SavedStore.id == store_id, SavedStore.user_id == current_user.id)
+        .values(name=payload.name, website_url=str(payload.website_url))
+        .returning(SavedStore)
+    )
+    try:
+        with Session(get_engine()) as session, session.begin():
+            store = session.scalars(statement).one_or_none()
+            if store is None:
+                raise HTTPException(status_code=404, detail="Saved store not found")
+            return store_response(store)
+    except IntegrityError as exc:
+        if (
+            isinstance(exc.orig, UniqueViolation)
+            and exc.orig.diag.constraint_name == "uq_saved_stores_user_website_url"
+        ):
+            raise HTTPException(status_code=409, detail="This store URL is already saved") from exc
+        raise
+
+
+@router.delete("/{store_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_store(
+    store_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> Response:
+    statement = (
+        delete(SavedStore)
+        .where(SavedStore.id == store_id, SavedStore.user_id == current_user.id)
+        .returning(SavedStore.id)
+    )
+    with Session(get_engine()) as session, session.begin():
+        if session.scalar(statement) is None:
+            raise HTTPException(status_code=404, detail="Saved store not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
