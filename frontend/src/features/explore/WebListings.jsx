@@ -38,6 +38,7 @@ export default function WebListings({ term, accessToken, savedStores, catalogPro
   }).map((listing, index) => ({
     ...listing,
     saved: matchesSavedStore(listing.url, savedStores ?? []),
+    domain: new URL(listing.url).hostname.replace(/^www\./, ''),
     group: Math.floor(index / 3),
   })).sort((first, second) => first.group - second.group || Number(second.saved) - Number(first.saved))
 
@@ -62,7 +63,7 @@ export default function WebListings({ term, accessToken, savedStores, catalogPro
                   className="wrap-anywhere font-medium underline underline-offset-4"
                 >{listing.name} <span aria-hidden="true">↗</span></a>
                 <p className="mt-1 wrap-anywhere text-sm text-stone-700">
-                  {listing.retailer} · {new URL(listing.url).hostname.replace(/^www\./, '')}
+                  {listing.retailer !== listing.domain ? `${listing.retailer} · ` : ''}{listing.domain}
                   {savedStores && (listing.saved ? ' · Saved store' : ' · Not in your stores')}
                 </p>
               </li>

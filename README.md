@@ -80,7 +80,9 @@ Run Gmail sync separately from the web service. For a beta, the worker can run f
 
 ## Explore web search
 
-Signed-in Explore searches run the connected catalogs and web discovery independently. Set `EXPLORE_WEB_API_KEY` in the backend environment to enable web discovery, or reuse the backend's `OPENAI_API_KEY` if it already has access to the Responses API. The default web search model is `gpt-5-mini`. Set `EXPLORE_WEB_MODEL` to override it with a compatible web-search model. Web discovery adds API usage to each signed-in search. It sends the search query, while saved-store matching happens inside the app.
+Set `GEMINI_API_KEY` in the backend environment to enable AI query planning in Explore. The default model is `gemini-3.5-flash-lite`, and `GEMINI_MODEL` can override it. Your Ask configuration is independent.
+
+Set `TAVILY_API_KEY` from a [Tavily Developer account](https://app.tavily.com/) to enable signed-in web discovery. Use the free plan for development and do not enable paid usage. Explore makes one basic Tavily request per web search. It sends the search query, while saved-store matching happens in the app. Catalog search remains available when web discovery is unavailable.
 
 Web results link to cited retailer product pages. Their prices and availability must be checked at the retailer. Confirmed catalog prices remain subject to the search budget.
 

@@ -11,8 +11,8 @@ class AssistantProvider:
     api_key: str
 
 
-def load_assistant_provider() -> AssistantProvider | None:
-    configured = os.getenv("ASSISTANT_PROVIDER", "groq").strip().lower()
+def load_assistant_provider(configured: str | None = None) -> AssistantProvider | None:
+    configured = (configured or os.getenv("ASSISTANT_PROVIDER", "groq")).strip().lower()
     if configured == "groq":
         name, default_model, base_url = "Groq", "openai/gpt-oss-20b", "https://api.groq.com/openai/v1"
     elif configured == "gemini":

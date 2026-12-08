@@ -50,16 +50,9 @@ class SearchToolCall(BaseModel):
 
 
 def request_search_tool(query: str) -> SearchToolCall | None:
-    provider = load_assistant_provider()
+    provider = load_assistant_provider("gemini")
     if not provider or not provider.api_key:
         return None
-
-    if provider.name == "Gemini":
-        options = {"max_tokens": 600}
-    else:
-        options = {"max_completion_tokens": 600, "parallel_tool_calls": False}
-        if provider.name == "Groq" and provider.model.startswith("openai/gpt-oss"):
-            options["reasoning_effort"] = "low"
 
     try:
         with OpenAI(api_key=provider.api_key, base_url=provider.base_url, timeout=8.0, max_retries=0) as client:
@@ -71,7 +64,7 @@ def request_search_tool(query: str) -> SearchToolCall | None:
                 ],
                 tools=[SEARCH_TOOL],
                 tool_choice="auto",
-                **options,
+                max_tokens=600,
             )
         if not completion.choices or completion.choices[0].finish_reason == "length":
             return None
