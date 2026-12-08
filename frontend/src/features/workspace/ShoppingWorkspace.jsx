@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AskPanel from '../assistant/AskPanel.jsx'
 import ExploreResults from '../explore/ExploreResults.jsx'
+import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
@@ -98,6 +99,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}
+      {home && <HomeFooter />}
     </>
   )
 }

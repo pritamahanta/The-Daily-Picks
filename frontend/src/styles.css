@@ -18,8 +18,8 @@
   .home-photograph {
     position: relative;
     width: 100%;
-    min-height: 118svh;
-    aspect-ratio: 3 / 2;
+    height: 118vh;
+    height: 118svh;
     background: #342620;
   }
 
