@@ -48,7 +48,9 @@ CANCELLATION_SUBJECT = re.compile(
 )
 REFUND_SUBJECT = re.compile(
     rf"(?:your )?(?:{ORDER_REFERENCE} {STATUS_WORDS}refunded|"
-    rf"refund {STATUS_WORDS}(?:issued|processed)(?: for (?:your )?{ORDER_REFERENCE})?)[.!]?",
+    rf"refund {STATUS_WORDS}(?:issued|processed)"
+    rf"(?: via (?:the )?original payment (?:mode|method))?"
+    rf"(?: for (?:your )?{ORDER_REFERENCE})?)[.!]?",
     re.IGNORECASE | re.ASCII,
 )
 ShipmentStatus = Literal["shipped", "delivered"]
@@ -64,7 +66,7 @@ class OrderNoticePreview[Status: str](BaseModel):
 
 
 def normalized_store(name: str) -> str:
-    return " ".join(name.split()).casefold()
+    return "".join(name.split()).casefold()
 
 
 def shipment_status(subject: str) -> ShipmentStatus | None:
