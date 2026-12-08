@@ -27,6 +27,7 @@ class WebListing(BaseModel):
     name: str
     retailer: str
     url: str
+    category: str | None = None
 
 
 class WebSearchResults(BaseModel):

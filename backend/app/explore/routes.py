@@ -301,4 +301,7 @@ def search_beyond_catalogs(
     _user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> WebSearchResults:
     response.headers["Cache-Control"] = "no-store"
-    return search_web(payload.q)
+    result = search_web(payload.q)
+    for listing in result.listings:
+        listing.category = category_for(set(words(listing.name)))
+    return result
