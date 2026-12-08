@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 
-export default function ShoppingHeader({ links, active, overlay = false, onSignOut }) {
+export default function ShoppingHeader({ links, active, overlay = false, onSignOut, searchTerm = '' }) {
   const [scrolled, setScrolled] = useState(false)
+  const [searchText, setSearchText] = useState(searchTerm)
+
+  useEffect(() => {
+    setSearchText(searchTerm)
+  }, [searchTerm])
 
   useEffect(() => {
     if (!overlay) return
@@ -32,7 +37,16 @@ export default function ShoppingHeader({ links, active, overlay = false, onSignO
         </nav>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4">
           <form role="search" onSubmit={search} className="flex max-w-full items-center gap-2">
-            <input className="shopping-search" type="search" name="q" aria-label="Search clothing" placeholder="Search clothing…" maxLength={120} />
+            <input
+              className="shopping-search"
+              type="search"
+              name="q"
+              aria-label="Search clothing"
+              placeholder="Search clothing…"
+              maxLength={120}
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+            />
             <button type="submit" className="min-h-11 text-sm underline-offset-4 hover:underline">Search</button>
           </form>
           {onSignOut && (

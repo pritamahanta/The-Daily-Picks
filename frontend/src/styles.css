@@ -57,4 +57,20 @@
   .shopping-header[data-overlay="true"] :focus-visible {
     outline-color: white;
   }
+
+  .explore-filter {
+    @apply min-h-10 max-w-full rounded-sm border border-stone-400 bg-[#fffcf6] px-2 text-sm font-normal;
+  }
+
+  .explore-dialog {
+    @apply m-auto max-h-[90svh] w-[calc(100%-2rem)] max-w-3xl overflow-auto rounded-lg bg-[#fffcf6] text-[#24201c];
+  }
+
+  .explore-dialog::backdrop {
+    background: rgb(30 26 22 / 66%);
+  }
+
+  body:has(.explore-dialog[open]) {
+    overflow: hidden;
+  }
 }

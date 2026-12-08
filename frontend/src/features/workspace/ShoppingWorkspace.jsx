@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AskPanel from '../assistant/AskPanel.jsx'
-import ExploreResults from '../explore/ExploreResults.jsx'
+import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
@@ -50,7 +50,13 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
 
   return (
     <>
-      <ShoppingHeader links={home ? homePages : pages} active={page.href} overlay={home} onSignOut={onSignOut} />
+      <ShoppingHeader
+        links={home ? homePages : pages}
+        active={page.href}
+        overlay={home}
+        onSignOut={onSignOut}
+        searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}
+      />
 
       {home ? (
         <main aria-labelledby="home-heading">
@@ -64,6 +70,8 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             ))}
           </nav>
         </main>
+      ) : page.href === '#/explore' ? (
+        <ExplorePage headingRef={heading} query={query} />
       ) : (
         <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="page-heading">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-stone-300 pb-5 sm:mb-8 sm:pb-6">
@@ -94,7 +102,6 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
               onInboxChanged={() => setReceiptVersion((version) => version + 1)}
             />
           )}
-          {page.href === '#/explore' && <ExploreResults term={query.get('q')?.trim().slice(0, 120)} />}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>

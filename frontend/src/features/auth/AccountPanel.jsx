@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import ExploreResults from '../explore/ExploreResults.jsx'
+import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
 import ShoppingHeader from '../workspace/ShoppingHeader.jsx'
@@ -62,12 +62,10 @@ export default function AccountPanel() {
         links={guestLinks}
         active={signingIn ? '#/sign-in' : exploring ? '#/explore' : '#/'}
         overlay={!exploring && !signingIn}
+        searchTerm={exploring ? query.get('q')?.trim().slice(0, 120) : undefined}
       />
       {exploring ? (
-        <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="explore-heading">
-          <h1 id="explore-heading" ref={pageFocus} tabIndex={-1} className="mb-6 font-serif text-5xl tracking-tight sm:text-7xl">Explore</h1>
-          <ExploreResults term={query.get('q')?.trim().slice(0, 120)} />
-        </main>
+        <ExplorePage headingRef={pageFocus} query={query} />
       ) : signingIn ? (
         <main className="mx-auto max-w-md px-4 py-8 sm:py-12" aria-labelledby="account-heading">
           <section ref={pageFocus} tabIndex={-1} className="border border-stone-300 bg-[#fbf8f0] p-5 sm:p-8" aria-labelledby="account-heading">
