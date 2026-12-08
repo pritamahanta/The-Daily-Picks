@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import ExploreResults from './ExploreResults.jsx'
 
-export default function ExplorePage({ headingRef, query }) {
+export default function ExplorePage({ headingRef, query, accessToken }) {
   const term = query.get('q')?.trim().slice(0, 120)
 
   useEffect(() => {
@@ -13,7 +13,7 @@ export default function ExplorePage({ headingRef, query }) {
       <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="mb-5 font-serif text-5xl leading-none tracking-tight sm:mb-8 sm:text-7xl">
         Explore
       </h1>
-      <ExploreResults key={term ?? ''} term={term} />
+      <ExploreResults key={term ?? ''} term={term} accessToken={accessToken} />
     </main>
   )
 }

@@ -1,6 +1,5 @@
 from functools import partial
 import logging
-import os
 import re
 from typing import Annotated
 
@@ -11,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
 from app.assistant.imported_orders import ImportedOrderLookup, lookup_imported_order
+from app.assistant.provider import load_assistant_provider
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -79,39 +79,27 @@ def ask_assistant(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> OrderAnswer:
-    configured_provider = os.getenv("ASSISTANT_PROVIDER", "groq").strip().lower()
-    if configured_provider == "groq":
-        provider = "Groq"
-        key_name = "GROQ_API_KEY"
-        model = os.getenv("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b"
-        base_url = "https://api.groq.com/openai/v1"
-        run_agent = partial(answer_chat_question, provider=provider)
-    elif configured_provider == "gemini":
-        provider = "Gemini"
-        key_name = "GEMINI_API_KEY"
-        model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
-        base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
-        run_agent = partial(answer_chat_question, provider=provider)
-    elif configured_provider == "openai":
-        provider = "OpenAI"
-        key_name = "OPENAI_API_KEY"
-        model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-5.4-mini"
-        base_url = None
-        run_agent = answer_order_question
-    else:
+    configuration = load_assistant_provider()
+    if configuration is None:
         logger.warning("Order assistant has an invalid ASSISTANT_PROVIDER setting")
         raise HTTPException(status_code=503, detail="The order assistant provider is not configured.")
 
-    api_key = os.getenv(key_name, "").strip()
-    if not api_key:
-        logger.warning("Order assistant is missing %s", key_name)
-        raise HTTPException(status_code=503, detail=f"The order assistant needs {key_name}.")
+    if not configuration.api_key:
+        logger.warning("Order assistant is missing %s", configuration.key_name)
+        raise HTTPException(status_code=503, detail=f"The order assistant needs {configuration.key_name}.")
 
+    provider = configuration.name
+    run_agent = answer_order_question if provider == "OpenAI" else partial(answer_chat_question, provider=provider)
     try:
-        with OpenAI(api_key=api_key, base_url=base_url, timeout=12.0, max_retries=0) as client:
+        with OpenAI(
+            api_key=configuration.api_key,
+            base_url=configuration.base_url,
+            timeout=12.0,
+            max_retries=0,
+        ) as client:
             answer = run_agent(
                 client,
-                model,
+                configuration.model,
                 current_user.id,
                 payload.question,
                 previous_turns=[turn.model_dump() for turn in payload.previous_turns],

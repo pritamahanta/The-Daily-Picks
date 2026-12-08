@@ -71,7 +71,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           </nav>
         </main>
       ) : page.href === '#/explore' ? (
-        <ExplorePage headingRef={heading} query={query} />
+        <ExplorePage headingRef={heading} query={query} accessToken={accessToken} />
       ) : (
         <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="page-heading">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-stone-300 pb-5 sm:mb-8 sm:pb-6">

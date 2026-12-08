@@ -4,11 +4,15 @@ import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, StringConstraints
+
+from app.current_user import CurrentUser, get_current_user
+from app.explore.search_agent import FIT_OPTIONS, request_search_tool
 
 router = APIRouter(prefix="/api/explore", tags=["explore"])
 
@@ -36,7 +40,9 @@ _BUDGET = re.compile(
     re.IGNORECASE,
 )
 _STOP_WORDS = set("a an and buy find for from i looking me or please show some the to want with".split())
-_FITS = {"boxy", "oversized", "cropped", "relaxed", "slim"}
+_FITS = set(FIT_OPTIONS)
+_BUDGET_CUE = re.compile(r"\b(?:budget|spend|afford|got|have)\b|₹|\b(?:inr|rs|rupees)\b", re.I)
+_AMOUNT = re.compile(r"(?<![\w.,])(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)(?:\s*(?P<thousands>k\b))?(?!\w|[.,]\d)", re.I)
 _PLURALS = {
     "hoodies": "hoodie",
     "shirts": "shirt",
@@ -66,6 +72,11 @@ class SearchResults(BaseModel):
     budgetApplied: bool
     searchedStores: list[str]
     unavailableStores: list[str]
+    searchMode: Literal["keyword", "ai"] = "keyword"
+
+
+class AIQuery(BaseModel):
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
 def words(value: str) -> list[str]:
@@ -197,16 +208,19 @@ def search_storefront(
     return sorted(products.values(), key=lambda product: bool(product.fitNote))
 
 
-@router.get("/search", response_model=SearchResults)
-async def search(response: Response, q: str = Query(min_length=1, max_length=120)) -> SearchResults:
-    storefronts = [storefront for storefront in STOREFRONTS if storefront.mention.search(q)]
+def split_storefronts(q: str) -> tuple[tuple[Storefront, ...], str]:
+    storefronts = tuple(storefront for storefront in STOREFRONTS if storefront.mention.search(q))
     for storefront in storefronts:
         q = storefront.mention.sub(" ", q)
-    required, fit, limit, strict = parse_query(q)
+    return storefronts or STOREFRONTS, q
+
+
+async def search_live(
+    storefronts: tuple[Storefront, ...], required: list[str], fit: list[str], limit: Decimal | None, strict: bool
+) -> SearchResults:
     if not required and not fit:
         return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
 
-    storefronts = storefronts or STOREFRONTS
     batches = await asyncio.gather(*(
         asyncio.to_thread(search_storefront, storefront, required, fit, limit, strict)
         for storefront in storefronts
@@ -218,10 +232,52 @@ async def search(response: Response, q: str = Query(min_length=1, max_length=120
 
     ranked = [(position, product) for batch in batches if batch is not None for position, product in enumerate(batch)]
     ranked.sort(key=lambda match: (bool(match[1].fitNote), match[0]))
-    response.headers["Cache-Control"] = "no-store" if unavailable else "public, max-age=90"
     return SearchResults(
         products=[product for _, product in ranked],
         budgetApplied=limit is not None,
         searchedStores=searched,
         unavailableStores=unavailable,
     )
+
+
+@router.get("/search", response_model=SearchResults)
+async def search(response: Response, q: str = Query(min_length=1, max_length=120)) -> SearchResults:
+    storefronts, query = split_storefronts(q)
+    result = await search_live(storefronts, *parse_query(query))
+    response.headers["Cache-Control"] = "no-store" if result.unavailableStores else "public, max-age=90"
+    return result
+
+
+@router.post("/search/ai", response_model=SearchResults)
+async def search_with_ai(
+    payload: AIQuery,
+    response: Response,
+    _user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SearchResults:
+    storefronts, query = split_storefronts(payload.q)
+    required, fit, limit, strict = parse_query(query)
+    plan = await asyncio.to_thread(request_search_tool, payload.q)
+    mode = "keyword"
+    if plan:
+        _, keywords = split_storefronts(plan.keywords)
+        planned_terms, planned_fit, _, _ = parse_query(keywords)
+        can_apply_plan = True
+        if limit is None and _BUDGET_CUE.search(query):
+            amounts = {
+                Decimal(match["amount"].replace(",", "")) * (1000 if match["thousands"] else 1)
+                for match in _AMOUNT.finditer(query)
+            }
+            if amounts:
+                can_apply_plan = bool(plan.max_price_inr) and amounts == {Decimal(plan.max_price_inr)}
+                if can_apply_plan:
+                    limit, strict = Decimal(plan.max_price_inr), plan.exclusive
+        if planned_terms and can_apply_plan:
+            required = planned_terms
+            fit = list(dict.fromkeys([*fit, *planned_fit, *plan.fit]))
+            mode = "ai"
+
+    result = await search_live(storefronts, required, fit, limit, strict)
+    if mode == "ai":
+        result.searchMode = "ai"
+    response.headers["Cache-Control"] = "no-store"
+    return result

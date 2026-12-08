@@ -35,7 +35,7 @@ function RetailerSearch({ term, expanded }) {
   )
 }
 
-export default function ExploreResults({ term = '' }) {
+export default function ExploreResults({ term = '', accessToken }) {
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
   const [selected, setSelected] = useState(null)
@@ -46,7 +46,16 @@ export default function ExploreResults({ term = '' }) {
   useEffect(() => {
     if (!term) return
     const controller = new AbortController()
-    fetch(`${apiOrigin}/api/explore/search?${new URLSearchParams({ q: term })}`, { signal: controller.signal })
+    const endpoint = `${apiOrigin}/api/explore/search`
+    const request = accessToken
+      ? fetch(`${endpoint}/ai`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ q: term }),
+        signal: controller.signal,
+      })
+      : fetch(`${endpoint}?${new URLSearchParams({ q: term })}`, { signal: controller.signal })
+    request
       .then((response) => {
         if (!response.ok) throw new Error('Live search failed')
         return response.json()
@@ -61,7 +70,7 @@ export default function ExploreResults({ term = '' }) {
         if (!controller.signal.aborted) setLive({ error: true })
       })
     return () => controller.abort()
-  }, [term, attempt])
+  }, [term, attempt, accessToken])
 
   const terms = term.split(/\s+/).map(normalize).filter(Boolean)
   const catalogMatches = catalog.filter((product) => {
@@ -99,8 +108,12 @@ export default function ExploreResults({ term = '' }) {
         <div className="mb-4 text-sm text-stone-700">
           {loading && <p role="status">Searching stores…</p>}
           {live?.searchedStores?.length > 0 && (
-            <p>Live search at {live.searchedStores.join(' and ')}{otherCatalogMatches.length > 0 ? ' · Also showing catalog picks' : ''}</p>
+            <p>
+              {live.searchMode === 'ai' ? 'AI searched ' : 'Live search at '}{live.searchedStores.join(' and ')}
+              {otherCatalogMatches.length > 0 ? ' · Also showing catalog picks' : ''}
+            </p>
           )}
+          {accessToken && live?.searchMode === 'keyword' && <p>Used keyword search.</p>}
           {live?.searchedStores?.length === 0 && <p>Enter a product name to search live stores.</p>}
           {incomplete && (
             <p role="status">
