@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AskPanel from '../assistant/AskPanel.jsx'
+import CollectionsPanel from '../collections/CollectionsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
@@ -18,6 +19,7 @@ const pages = [
   { href: '#/purchases', label: 'Purchases' },
   { href: '#/receipts', label: 'Receipt inbox' },
   { href: '#/stores', label: 'My Stores' },
+  { href: '#/collections', label: 'Collections' },
   { href: '#/ask', label: 'Ask' },
 ]
 
@@ -27,7 +29,7 @@ const homeLinks = [
   { href: '#/ask', title: 'Ask about an order', detail: 'Check delivery status or draft a support email.' },
 ]
 
-const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores'].includes(href))
+const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores', '#/collections'].includes(href))
 
 export default function ShoppingWorkspace({ session, onSignOut }) {
   const { path, query } = useShoppingLocation()
@@ -103,6 +105,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             />
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
+          {page.href === '#/collections' && <CollectionsPanel accessToken={accessToken} collectionId={query.get('collection')} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}

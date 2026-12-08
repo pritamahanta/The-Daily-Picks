@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.assistant.routes import router as assistant_router
+from app.collections.routes import router as collections_router
 from app.current_user import router as current_user_router
 from app.database import get_engine
 from app.explore.routes import router as explore_router
@@ -41,6 +42,7 @@ app.include_router(registration_router)
 app.include_router(login_router)
 app.include_router(current_user_router)
 app.include_router(stores_router)
+app.include_router(collections_router)
 app.include_router(purchases_router)
 app.include_router(shipments_router)
 app.include_router(refunds_router)
@@ -71,7 +73,7 @@ if frontend_origin:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[frontend_origin],
-        allow_methods=["GET", "POST", "PATCH", "PUT"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
         allow_headers=["Authorization"],
     )
 

@@ -84,6 +84,12 @@ Sign in and open **My Stores** to save a connected catalog or a store website. E
 
 The backend uses `GEMINI_API_KEY` for optional AI query planning and falls back to keyword matching. No web search API key is required.
 
+## Product collections
+
+Open a result in Explore and choose **Save to collection**. In **Collections**, select up to three items to compare their retailers and listed prices at the time of saving. Open the retailer to check the current price and availability.
+
+Apply migration `0019` with `python -m alembic upgrade head` against the app's PostgreSQL database before deploying this release.
+
 ## Order assistant
 
 Create an API key in a GroqCloud Free organization and set `GROQ_API_KEY` in the backend environment. Restart the backend after exporting the variable. Ask uses Groq and `openai/gpt-oss-20b` by default. The Free plan has rate limits. See [Groq API keys](https://console.groq.com/keys) and [Groq rate limits](https://console.groq.com/docs/rate-limits).

@@ -1,5 +1,6 @@
 from alembic import context
 
+import app.collections.models
 import app.gmail.models  # Register Gmail connections for Alembic schema checks.
 import app.purchases.models  # Register purchases for Alembic schema checks.
 import app.receipts.models  # Register receipt imports for Alembic schema checks.
