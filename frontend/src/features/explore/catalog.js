@@ -16,6 +16,8 @@ export const retailers = [
   { name: 'Bonkers Corner', domain: 'bonkerscorner.com' },
   { name: 'Uniqlo', domain: 'uniqlo.com/in/en' },
   { name: 'Snitch', domain: 'snitch.com' },
+  { name: 'Libas', domain: 'libas.in' },
+  { name: 'House of Chikankari', domain: 'houseofchikankari.in' },
 ]
 
 // Listed prices are catalog snapshots in INR. Omit a price when the listing did not provide one.

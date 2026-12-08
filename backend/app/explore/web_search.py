@@ -16,7 +16,10 @@ _PRODUCT_PATH = re.compile(
     re.IGNORECASE,
 )
 _HOSTNAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}", re.IGNORECASE)
-_RETAILERS = ("myntra.com", "ajio.com", "hm.com", "uniqlo.com", "5feet11.com", "bonkerscorner.com", "snitch.com")
+_RETAILERS = (
+    "myntra.com", "ajio.com", "hm.com", "uniqlo.com", "5feet11.com", "bonkerscorner.com", "snitch.com",
+    "libas.in", "houseofchikankari.in",
+)
 _COLLECTION_PATH = re.compile(
     r"/(?:collections|shop-by-product|c)/[^/]+|/(?:men|women)/tops/[^/]+|/(?:men|women)-[a-z-]+$",
     re.IGNORECASE,

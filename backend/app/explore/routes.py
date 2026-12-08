@@ -27,11 +27,21 @@ class Storefront:
     name: str
     origin: str
     mention: re.Pattern[str]
+    terms: frozenset[str] = frozenset()
+    audience: str | None = None
 
 
 STOREFRONTS = (
     Storefront("5feet11", "https://www.5feet11.com", re.compile(r"\b5\s*feet\s*11\b", re.I)),
     Storefront("Bonkers Corner", "https://www.bonkerscorner.com", re.compile(r"\bbonkers(?:\s*corner)?\b", re.I)),
+    Storefront(
+        "Libas", "https://www.libas.in", re.compile(r"\blibas\b", re.I),
+        terms=frozenset({"kurta", "kurti"}), audience="women",
+    ),
+    Storefront(
+        "House of Chikankari", "https://www.houseofchikankari.in", re.compile(r"\bhouse\s+of\s+chikankari\b", re.I),
+        terms=frozenset({"kurta", "kurti", "chikankari"}),
+    ),
 )
 
 _BUDGET = re.compile(
@@ -44,6 +54,7 @@ _STOP_WORDS = set("a an and buy find for from i looking me or please show some t
 _FITS = set(FIT_OPTIONS)
 _AUDIENCES = {"men", "women", "boys", "girls", "unisex"}
 _AUDIENCE_PATTERN = re.compile(r"\b(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
+_TITLE_AUDIENCE = re.compile(r"^(?:hoc\s+)?(men|women|boys|girls|unisex)(?:['’]s|s)?\b", re.I)
 _TEE_PATTERN = re.compile(r"\bt[- ]?shirts?\b")
 _BUDGET_CUE = re.compile(r"\b(?:budget|spend|afford|got|have)\b|₹|\b(?:inr|rs|rupees)\b", re.I)
 _AMOUNT = re.compile(r"(?<![\w.,])(?P<amount>\d+(?:,\d{2,3})*(?:\.\d{1,2})?)(?:\s*(?P<thousands>k\b))?(?!\w|[.,]\d)", re.I)
@@ -54,6 +65,8 @@ _PLURALS = {
     "jackets": "jacket",
     "tees": "tee",
     "polos": "polo",
+    "kurtas": "kurta",
+    "kurtis": "kurti",
 }
 
 
@@ -110,6 +123,8 @@ def plain_text(value: str) -> str:
 
 
 def category_for(title_words: set[str]) -> str:
+    if title_words & {"kurta", "kurti"}:
+        return "Kurtas & kurtis"
     if "hoodie" in title_words:
         return "Hoodies"
     if title_words & {"tee", "polo"} or {"t", "shirt"} <= title_words:
@@ -141,9 +156,18 @@ def normalize_product(
 
     link = urlsplit(raw_url)
     image = urlsplit(raw_image)
-    if link.netloc or link.scheme or not re.fullmatch(r"/products/[a-z0-9][a-z0-9_-]*/?", link.path):
+    host = urlsplit(storefront.origin).netloc
+    if (link.scheme, link.netloc) not in {("", ""), ("https", host)}:
         return None
-    if image.scheme != "https" or image.netloc != SHOPIFY_CDN:
+    if not re.fullmatch(r"/products/[a-z0-9][a-z0-9_-]*/?", link.path):
+        return None
+    if not image.scheme:
+        if image.netloc in {host, SHOPIFY_CDN}:
+            image = image._replace(scheme="https")
+        elif not image.netloc and image.path.startswith("/cdn/shop/"):
+            image = image._replace(scheme="https", netloc=host)
+    store_image = image.netloc == host and image.path.startswith("/cdn/shop/")
+    if image.scheme != "https" or (image.netloc != SHOPIFY_CDN and not store_image):
         return None
 
     price = item.get("price_min", item.get("price"))
@@ -162,6 +186,9 @@ def normalize_product(
     tags = item.get("tags")
     tags = [tag.lower().strip() for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else []
     audience_tags = _AUDIENCES.intersection(tags)
+    if not audience_tags:
+        title_audience = set(_TITLE_AUDIENCE.findall(title.strip().lower()))
+        audience_tags = title_audience or ({storefront.audience} if storefront.audience else set())
     if audience and audience_tags and not audience_tags.intersection(audience | {"unisex"}):
         return None
     pre_order = any(tag.replace("-", "").replace(" ", "") == "preorder" for tag in tags)
@@ -221,7 +248,16 @@ def split_storefronts(q: str) -> tuple[tuple[Storefront, ...], str]:
     storefronts = tuple(storefront for storefront in STOREFRONTS if storefront.mention.search(q))
     for storefront in storefronts:
         q = storefront.mention.sub(" ", q)
-    return storefronts or STOREFRONTS, q
+    if not storefronts:
+        terms = set(words(_BUDGET.sub(" ", q)))
+        audience = set(_AUDIENCE_PATTERN.findall(q.lower()))
+        relevant = tuple(
+            storefront for storefront in STOREFRONTS
+            if storefront.terms & terms
+            and (not audience or not storefront.audience or storefront.audience in audience)
+        )
+        storefronts = relevant or tuple(storefront for storefront in STOREFRONTS if not storefront.terms)
+    return storefronts, q
 
 
 async def search_live(
