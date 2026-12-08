@@ -14,7 +14,12 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
         <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="font-serif text-5xl leading-none tracking-tight sm:text-7xl">
           Explore
         </h1>
-        {accessToken && <a href="#/preferences" className="text-sm underline underline-offset-4">Shopping preferences</a>}
+        {accessToken && (
+          <div className="flex flex-wrap gap-4 text-sm">
+            <a href="#/saved" className="underline underline-offset-4">Saved items</a>
+            <a href="#/preferences" className="underline underline-offset-4">Shopping preferences</a>
+          </div>
+        )}
       </div>
       {accessToken && (
         <p className="mb-4 text-xs text-stone-700">

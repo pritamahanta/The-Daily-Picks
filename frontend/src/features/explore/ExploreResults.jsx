@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
-import SaveToCollection from '../collections/SaveToCollection.jsx'
+import SaveProduct from '../collections/SaveProduct.jsx'
 
 const rupees = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -185,7 +185,7 @@ export default function ExploreResults({ term, accessToken }) {
               >
                 Shop at {selected.brand} <span aria-hidden="true">↗</span>
               </a>
-              <SaveToCollection key={selected.url} accessToken={accessToken} product={selected} />
+              <SaveProduct key={selected.url} accessToken={accessToken} product={selected} />
             </div>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AskPanel from '../assistant/AskPanel.jsx'
-import CollectionsPanel from '../collections/CollectionsPanel.jsx'
+import SavedProductsPanel from '../collections/SavedProductsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
@@ -20,7 +20,6 @@ const pages = [
   { href: '#/purchases', label: 'Purchases' },
   { href: '#/receipts', label: 'Receipt inbox' },
   { href: '#/stores', label: 'My Stores' },
-  { href: '#/collections', label: 'Collections' },
   { href: '#/preferences', label: 'Preferences' },
   { href: '#/ask', label: 'Ask' },
 ]
@@ -31,11 +30,14 @@ const homeLinks = [
   { href: '#/ask', title: 'Ask about an order', detail: 'Check delivery status or draft a support email.' },
 ]
 
-const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores', '#/collections'].includes(href))
+const homePages = pages.filter(({ href }) => ['#/', '#/explore', '#/purchases', '#/stores'].includes(href))
+const savedPage = { href: '#/saved', label: 'Saved items' }
 
 export default function ShoppingWorkspace({ session, onSignOut }) {
   const { path, query } = useShoppingLocation()
-  const page = pages.find(({ href }) => href === path) ?? pages[0]
+  const page = path === savedPage.href || path === '#/collections'
+    ? savedPage
+    : (pages.find(({ href }) => href === path) ?? pages[0])
   const home = page.href === '#/'
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
@@ -56,7 +58,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
     <>
       <ShoppingHeader
         links={home ? homePages : pages}
-        active={page.href}
+        active={page === savedPage ? '#/explore' : page.href}
         overlay={home}
         onSignOut={onSignOut}
         searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}
@@ -113,7 +115,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             />
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
-          {page.href === '#/collections' && <CollectionsPanel accessToken={accessToken} collectionId={query.get('collection')} />}
+          {page === savedPage && <SavedProductsPanel accessToken={accessToken} />}
           {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>

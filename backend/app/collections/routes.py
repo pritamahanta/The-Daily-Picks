@@ -4,12 +4,13 @@ from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.collections.history import NEWEST_SAVES_FIRST, owned_products, unique_saved_products
 from app.collections.models import CollectionProduct, ProductCollection
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
@@ -67,6 +68,10 @@ class SaveResult(BaseModel):
     product: SavedProduct
 
 
+class SaveStatus(BaseModel):
+    saved: bool
+
+
 def get_or_create_collection(session: Session, user_id: UUID, name: str) -> ProductCollection:
     name_key = name.casefold()
     statement = (
@@ -106,9 +111,7 @@ def create_collection(payload: CollectionInput, current_user: SignedIn) -> Colle
         return CollectionSummary.model_validate(get_or_create_collection(session, current_user.id, payload.name))
 
 
-@router.post("/save")
-def save_product(payload: SaveProductInput, current_user: SignedIn) -> SaveResult:
-    snapshot = payload.product
+def save_snapshot(snapshot: ProductSnapshot, user_id: UUID, collection_name: str | None) -> SaveResult:
     store = catalog_for_url(str(snapshot.product_url))
     product_path = snapshot.product_url.path or ""
     if (
@@ -126,13 +129,24 @@ def save_product(payload: SaveProductInput, current_user: SignedIn) -> SaveResul
     ):
         raise HTTPException(status_code=422, detail="Product image URL is invalid")
 
+    product_url = store.origin + product_path.rstrip("/")
     with Session(get_engine()) as session, session.begin():
-        store_urls = session.scalars(select(SavedStore.website_url).where(SavedStore.user_id == current_user.id))
+        if collection_name is None:
+            existing = session.scalar(
+                owned_products(user_id).where(CollectionProduct.product_url == product_url)
+                .order_by(*NEWEST_SAVES_FIRST).limit(1)
+            )
+            if existing is not None:
+                return SaveResult(
+                    collection=CollectionSummary.model_validate(session.get(ProductCollection, existing.collection_id)),
+                    product=SavedProduct.model_validate(existing),
+                )
+
+        store_urls = session.scalars(select(SavedStore.website_url).where(SavedStore.user_id == user_id))
         if not any(catalog_for_url(url) == store for url in store_urls):
             raise HTTPException(status_code=409, detail="Save the retailer in My Stores first")
 
-        collection = get_or_create_collection(session, current_user.id, payload.collection_name)
-        product_url = store.origin + product_path.rstrip("/")
+        collection = get_or_create_collection(session, user_id, collection_name or "Saved")
         statement = (
             insert(CollectionProduct)
             .values(
@@ -151,6 +165,57 @@ def save_product(payload: SaveProductInput, current_user: SignedIn) -> SaveResul
         return SaveResult(
             collection=CollectionSummary.model_validate(collection), product=SavedProduct.model_validate(product),
         )
+
+
+@router.post("/save")
+def save_product(payload: SaveProductInput, current_user: SignedIn) -> SaveResult:
+    return save_snapshot(payload.product, current_user.id, payload.collection_name)
+
+
+@router.get("/saved")
+def list_saved_products(current_user: SignedIn, response: Response) -> list[SavedProduct]:
+    response.headers["Cache-Control"] = "no-store"
+    with Session(get_engine()) as session:
+        return [
+            SavedProduct.model_validate(product)
+            for product in session.scalars(unique_saved_products(current_user.id))
+        ]
+
+
+@router.get("/saved/status")
+def saved_product_status(
+    current_user: SignedIn, response: Response, url: Annotated[str, Query(min_length=1, max_length=512)],
+) -> SaveStatus:
+    response.headers["Cache-Control"] = "no-store"
+    statement = owned_products(current_user.id).where(CollectionProduct.product_url == url)
+    id_query = statement.with_only_columns(CollectionProduct.id).limit(1)
+    with Session(get_engine()) as session:
+        return SaveStatus(saved=session.scalar(id_query) is not None)
+
+
+@router.post("/saved")
+def save_to_list(snapshot: ProductSnapshot, current_user: SignedIn) -> SavedProduct:
+    return save_snapshot(snapshot, current_user.id, collection_name=None).product
+
+
+@router.delete("/saved/{product_id}", status_code=204)
+def remove_saved_product(product_id: UUID, current_user: SignedIn) -> Response:
+    product_url = (
+        owned_products(current_user.id)
+        .where(CollectionProduct.id == product_id)
+        .with_only_columns(CollectionProduct.product_url)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    owned_collections = select(ProductCollection.id).where(ProductCollection.user_id == current_user.id)
+    statement = delete(CollectionProduct).where(
+        CollectionProduct.product_url == product_url,
+        CollectionProduct.collection_id.in_(owned_collections),
+    )
+    # Remove every copy of a product from the unified shortlist.
+    with Session(get_engine()) as session, session.begin():
+        session.execute(statement)
+    return Response(status_code=204)
 
 
 @router.get("/{collection_id}/products")

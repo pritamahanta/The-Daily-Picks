@@ -7,28 +7,41 @@ from app.collections.models import CollectionProduct, ProductCollection
 from app.database import get_engine
 
 SAVED_PRODUCT_LIMIT = 40
+NEWEST_SAVES_FIRST = (CollectionProduct.saved_at.desc(), CollectionProduct.id.desc())
 
 
-def recent_saved_products(user_id: UUID) -> list[tuple[str, str]]:
+def owned_products(user_id: UUID):
+    return (
+        select(CollectionProduct)
+        .join(ProductCollection, ProductCollection.id == CollectionProduct.collection_id)
+        .where(ProductCollection.user_id == user_id)
+    )
+
+
+def unique_saved_products(user_id: UUID):
     ranked = (
-        select(
-            CollectionProduct.product_url.label("url"),
-            CollectionProduct.name,
-            CollectionProduct.saved_at,
+        owned_products(user_id)
+        .with_only_columns(
             CollectionProduct.id,
             func.row_number().over(
                 partition_by=CollectionProduct.product_url,
-                order_by=(CollectionProduct.saved_at.desc(), CollectionProduct.id.desc()),
+                order_by=NEWEST_SAVES_FIRST,
             ).label("position"),
         )
-        .join(ProductCollection, ProductCollection.id == CollectionProduct.collection_id)
-        .where(ProductCollection.user_id == user_id)
         .subquery()
     )
-    statement = (
-        select(ranked.c.url, ranked.c.name)
+    return (
+        select(CollectionProduct)
+        .join(ranked, ranked.c.id == CollectionProduct.id)
         .where(ranked.c.position == 1)
-        .order_by(ranked.c.saved_at.desc(), ranked.c.id.desc())
+        .order_by(*NEWEST_SAVES_FIRST)
+    )
+
+
+def recent_saved_products(user_id: UUID) -> list[tuple[str, str]]:
+    statement = (
+        unique_saved_products(user_id)
+        .with_only_columns(CollectionProduct.product_url, CollectionProduct.name)
         .limit(SAVED_PRODUCT_LIMIT)
     )
     with Session(get_engine()) as session:

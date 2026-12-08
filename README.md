@@ -84,9 +84,9 @@ Sign in and open **My Stores** to save a connected catalog or a store website. E
 
 Explore uses the existing `GEMINI_API_KEY` to search saved catalogs, refine the keywords once when useful, and rank real listings. The search sends the query, shopping preferences, and recent saved and purchased product names to Gemini. Store selection and explicit price caps are enforced by the backend. Explore can still return store results when Gemini is unavailable.
 
-## Product collections
+## Saved products
 
-Open a result in Explore and choose **Save to collection**. In **Collections**, select up to three items to compare their retailers and listed prices at the time of saving. Open the retailer to check the current price and availability.
+Open a result in Explore and choose **Save**. Find all saved products under **Explore → Saved items**. Products from existing collections appear once, using their newest saved price and listing details. Select up to three products to compare, or open a listing at the retailer for the current price and availability.
 
 Apply migration `0019` with `python -m alembic upgrade head` against the app's PostgreSQL database before deploying this release.
 
