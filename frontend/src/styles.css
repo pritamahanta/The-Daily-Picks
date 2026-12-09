@@ -59,7 +59,8 @@
     grid-area: brand;
     justify-self: center;
     white-space: nowrap;
-    font-family: "Caveat Brush", "Segoe Print", cursive;
+    font-family: Caveat, "Segoe Print", cursive;
+    font-weight: 500;
   }
 
   .shopping-tools { grid-area: tools; }
