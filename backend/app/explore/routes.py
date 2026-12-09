@@ -72,6 +72,7 @@ class Product(BaseModel):
     price: float
     priceFrom: bool
     preOrder: bool
+    policies: dict[str, str] = Field(default_factory=dict)
     fitNote: str = ""
     matchReason: str | None = None
     popular: bool = False
@@ -193,6 +194,7 @@ def normalize_product(
         max_price=maximum,
         priceFrom=minimum != maximum,
         preOrder=pre_order,
+        policies={label: storefront.origin + path for label, path in storefront.policies},
         fitNote=f"Listing does not confirm: {', '.join(missing_fit)}." if missing_fit else "",
         image=image,
         ratio=0.75,
