@@ -10,7 +10,7 @@ function cardTitle(product) {
 }
 
 const scopeMessages = {
-  no_stores: 'Save a searchable store to see its products here.',
+  no_stores: 'Add stores to see their products here.',
   no_catalogs: 'Your saved stores don’t have searchable catalogs yet.',
   retailer_not_saved: 'Add that retailer to My Stores to search its catalog.',
 }
@@ -43,6 +43,55 @@ function ProductGrid({ children, label }) {
   )
 }
 
+function interleaveProducts(products, groupBy) {
+  const stores = new Map()
+  for (const product of products) {
+    const key = groupBy(product)
+    const group = stores.get(key) ?? []
+    group.push(product)
+    stores.set(key, group)
+  }
+  const groups = [...stores.values()]
+  const depth = Math.max(0, ...groups.map((group) => group.length))
+  return Array.from({ length: depth }, (_, index) => groups.map((group) => group[index]).filter(Boolean)).flat()
+}
+
+function ProductTile({ product, index, onSelect }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const className = 'group block w-full cursor-pointer rounded-sm text-left'
+  const tile = (
+    <>
+      <span className="grid place-items-center overflow-hidden rounded-xl bg-[#eae4d9]"
+        style={{ aspectRatio: feedRatios[index % feedRatios.length] }}>
+        {product.image && !imageFailed ? (
+          <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async"
+            referrerPolicy="no-referrer" onError={() => setImageFailed(true)}
+            className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
+        ) : (
+          <span className="px-4 py-3 text-center text-sm text-stone-700">{product.brand}</span>
+        )}
+      </span>
+      <span className="mt-1.5 block truncate px-0.5 font-sans text-[13px] font-medium leading-snug tracking-[-0.01em]"
+        title={product.name}>{cardTitle(product)}</span>
+    </>
+  )
+  if (product.external) {
+    return (
+      <a className={className} href={product.url} target="_blank" rel="noopener noreferrer"
+        aria-label={`View ${product.name} at ${product.brand}`}>
+        {tile}
+        <span className="mt-1 block px-0.5 text-xs text-stone-600">View at {product.brand}</span>
+      </a>
+    )
+  }
+  return (
+    <button type="button" className={className} aria-haspopup="dialog" aria-label={product.name}
+      onClick={() => onSelect(product)}>
+      {tile}
+    </button>
+  )
+}
+
 export default function ExploreResults({ term, accessToken }) {
   const [category, setCategory] = useState('')
   const [brand, setBrand] = useState('')
@@ -72,7 +121,8 @@ export default function ExploreResults({ term, accessToken }) {
           throw new Error('Invalid search results')
         }
         if (controller.signal.aborted) return
-        if (canRetry && !data.products.length && !data.searchedStores.length && data.unavailableStores.length) {
+        const hasProducts = data.products.length || data.webListings?.length
+        if (canRetry && !hasProducts && !data.searchedStores.length && data.unavailableStores.length) {
           retryTimer = window.setTimeout(() => load({ canRetry: false }), 800)
         } else {
           setResult(data)
@@ -122,26 +172,28 @@ export default function ExploreResults({ term, accessToken }) {
   const scopeMessage = scopeMessages[result.scope]
   const searched = result.searchedStores ?? []
   const unavailable = result.unavailableStores ?? []
-  const candidates = result.products ?? []
+  const storeLinks = (result.webListings ?? []).map((item) => ({ ...item, external: true }))
+  const catalogProducts = result.products ?? []
+  const candidates = isFeed
+    ? interleaveProducts([...storeLinks, ...catalogProducts], (product) => product.brand)
+    : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
   const categories = [...new Set([category, ...candidates.map((product) => product.category)].filter(Boolean))].sort()
   const brands = [...new Set([brand, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
   const products = candidates.filter((product) => (
     (!category || category === product.category) && (!brand || brand === product.brand)
   ))
-  if (order === 'lowest-price') products.sort((first, second) => first.price - second.price)
+  if (order === 'lowest-price') {
+    products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
+  }
 
   return (
     <>
       {isFeed && candidates.length > 0 && (
-        <h2 className="mb-4 font-serif text-2xl tracking-tight">{result.searchMode === 'ai' ? 'Picks for you' : 'From your stores'}</h2>
-      )}
-      {!isFeed && result.searchMode === 'ai' && order === 'relevance' && candidates.length > 0 && (
-        <p className="mb-2 text-sm font-medium">AI-ranked matches</p>
+        <h2 className="mb-4 font-serif text-2xl tracking-tight">From your stores</h2>
       )}
       {!isFeed && searched.length > 0 && (
         <p className="mb-4 text-sm text-stone-700">
           Searched your stores · {searched.join(', ')}
-          {result.rankedWithPreferences && order === 'relevance' && ' · Ranked using your preferences'}
         </p>
       )}
       {(result.error || unavailable.length > 0) && (
@@ -149,6 +201,9 @@ export default function ExploreResults({ term, accessToken }) {
           {result.error ? 'Your stores couldn’t be loaded right now.' : `Couldn’t load ${unavailable.join(', ')}.`}{' '}
           <button type="button" className="cursor-pointer underline underline-offset-4" onClick={retrySearch}>Try again</button>
         </p>
+      )}
+      {result.unpricedStoresOmitted && (
+        <p className="mb-4 text-sm text-stone-700">Stores without product prices are excluded from this budget search.</p>
       )}
       {!isFeed && candidates.length > 0 && (
         <div className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3 border-y border-stone-300 py-3">
@@ -182,16 +237,7 @@ export default function ExploreResults({ term, accessToken }) {
         <ProductGrid label={isFeed ? 'Discovery picks' : 'Search results'}>
           {products.map((product, index) => (
             <li key={product.url} className="min-w-0">
-              <button type="button" className="group block w-full cursor-pointer rounded-sm text-left"
-                onClick={() => setSelected(product)} aria-haspopup="dialog" aria-label={product.name}>
-                <span className="block overflow-hidden rounded-xl bg-[#eae4d9]"
-                  style={{ aspectRatio: feedRatios[index % feedRatios.length] }}>
-                  <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
-                    className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
-                </span>
-                <span className="mt-1.5 block truncate px-0.5 font-sans text-[13px] font-medium leading-snug tracking-[-0.01em]"
-                  title={product.name}>{cardTitle(product)}</span>
-              </button>
+              <ProductTile product={product} index={index} onSelect={setSelected} />
             </li>
           ))}
         </ProductGrid>

@@ -23,11 +23,6 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
           </div>
         )}
       </div>
-      {accessToken && (
-        <p className="mb-4 text-xs text-stone-700">
-          Gemini can use your shopping preferences and recent saved and purchased product names to rank picks.
-        </p>
-      )}
       {accessToken ? (
         <ExploreResults key={term ? `search:${term}` : 'feed'} term={term} accessToken={accessToken} />
       ) : (

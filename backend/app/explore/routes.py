@@ -14,11 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assistant.provider import load_assistant_provider
-from app.collections.history import popular_product_urls
+from app.collections.history import owned_products, popular_product_urls
+from app.collections.models import CollectionProduct
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.explore.keyword_matching import has_styles, is_style, padded_words
 from app.explore.product_details import PRODUCT_PATH, ProductDetails, fetch_product_details, plain_text, product_image_url
+from app.explore.saved_store_web import StoreListing, search_store_pages, store_domain
 from app.explore.search_agent import FIT_OPTIONS, rank_discovery, run_search_agent
 from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
@@ -84,7 +86,9 @@ class Product(BaseModel):
 
 class SearchResults(BaseModel):
     products: list[Product]
+    webListings: list[StoreListing] = Field(default_factory=list)
     budgetApplied: bool
+    unpricedStoresOmitted: bool = False
     searchedStores: list[str]
     unavailableStores: list[str]
     searchMode: Literal["keyword", "ai"] = "keyword"
@@ -248,12 +252,79 @@ def named_storefronts(query: str) -> tuple[tuple[Storefront, ...], str]:
     return named, query
 
 
-def saved_store_urls(user_id: UUID) -> list[str]:
-    statement = select(SavedStore.website_url).where(SavedStore.user_id == user_id).order_by(
+def saved_store_entries(user_id: UUID) -> list[tuple[str, str]]:
+    statement = select(SavedStore.name, SavedStore.website_url).where(SavedStore.user_id == user_id).order_by(
         SavedStore.created_at.desc(), SavedStore.id.desc()
     )
     with Session(get_engine()) as session:
-        return list(session.scalars(statement))
+        return [(name, url) for name, url in session.execute(statement)]
+
+
+def saved_store_urls(user_id: UUID) -> list[str]:
+    return [url for _, url in saved_store_entries(user_id)]
+
+
+def additional_stores(entries: list[tuple[str, str]]) -> dict[str, str]:
+    stores = {}
+    for name, url in entries:
+        domain = store_domain(url)
+        if domain and not catalog_for_url(url):
+            stores.setdefault(domain, name)
+    return stores
+
+
+async def web_store_results(stores: dict[str, str], query: str) -> SearchResults:
+    result = SearchResults(products=[], budgetApplied=False, searchedStores=[], unavailableStores=[])
+    if not stores:
+        return result
+    slots = asyncio.Semaphore(4)
+
+    async def fetch(domain: str):
+        async with slots:
+            return await asyncio.to_thread(search_store_pages, domain, query)
+
+    tasks = [asyncio.create_task(fetch(domain)) for domain in stores]
+    try:
+        await asyncio.wait(tasks, timeout=9.0)
+        batches = []
+        for name, task in zip(stores.values(), tasks):
+            rows = task.result() if task.done() else None
+            if rows is None:
+                result.unavailableStores.append(name)
+                continue
+            result.searchedStores.append(name)
+            batches.append([
+                StoreListing(name=title, brand=name, category=category_for(set(words(title))), url=url, image=image)
+                for title, url, image in rows
+            ])
+        result.webListings = [item for row in zip_longest(*batches) for item in row if item]
+        return result
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def merge_store_results(catalog: SearchResults, web: SearchResults) -> SearchResults:
+    catalog.webListings = web.webListings
+    catalog.searchedStores = list(dict.fromkeys([*catalog.searchedStores, *web.searchedStores]))
+    catalog.unavailableStores = [
+        name for name in dict.fromkeys([*catalog.unavailableStores, *web.unavailableStores])
+        if name not in catalog.searchedStores
+    ]
+    return catalog
+
+
+def saved_product_urls(user_id: UUID, urls: list[str]) -> set[str]:
+    if not urls:
+        return set()
+    statement = (
+        owned_products(user_id).with_only_columns(CollectionProduct.product_url)
+        .where(CollectionProduct.product_url.in_(urls))
+    )
+    with Session(get_engine()) as session:
+        return set(session.scalars(statement))
 
 
 async def search_live(
@@ -323,38 +394,47 @@ async def discovery_feed(
 
 
 async def discover_saved_stores(user_id: UUID) -> SearchResults:
-    urls = await asyncio.to_thread(saved_store_urls, user_id)
-    stores = tuple(dict.fromkeys(catalog for url in urls if (catalog := catalog_for_url(url))))
-    if not stores:
+    entries = await asyncio.to_thread(saved_store_entries, user_id)
+    stores = tuple(dict.fromkeys(catalog for _, url in entries if (catalog := catalog_for_url(url))))
+    web_stores = additional_stores(entries)
+    if not stores and not web_stores:
         return SearchResults(
             products=[], budgetApplied=False, searchedStores=[], unavailableStores=[],
-            scope="no_catalogs" if urls else "no_stores",
+            scope="no_catalogs" if entries else "no_stores",
         )
 
     jobs = [(store, term) for store in stores for term in store.discovery_terms]
-    batches = await asyncio.gather(*(
-        asyncio.to_thread(
-            search_storefront, store, term.split(), [], None, False, set(), match_keywords=False,
-        )
-        for store, term in jobs
-    ))
+    batches, web = await asyncio.gather(
+        asyncio.gather(*(
+            asyncio.to_thread(
+                search_storefront, store, term.split(), [], None, False, set(), match_keywords=False,
+            )
+            for store, term in jobs
+        )),
+        web_store_results(web_stores, "new arrivals clothing products shop online"),
+    )
     searched = {store.name for (store, _), batch in zip(jobs, batches) if batch is not None}
-    catalog_products: dict[str, Product] = {}
-    for row in zip_longest(*(batch or [] for batch in batches)):
-        for product in row:
-            if product is not None:
-                catalog_products.setdefault(product.url, product)
-        if len(catalog_products) >= DISCOVERY_LIMIT:
-            break
+    by_store: dict[Storefront, dict[str, Product]] = {store: {} for store in stores}
+    for (store, _), batch in zip(jobs, batches):
+        for product in batch or []:
+            by_store[store].setdefault(product.url, product)
 
-    result = SearchResults(
+    catalog_products = [
+        product for row in zip_longest(*(items.values() for items in by_store.values()))
+        for product in row if product is not None
+    ]
+    seen = await asyncio.to_thread(
+        saved_product_urls, user_id, [item.url for item in [*catalog_products, *web.webListings]],
+    )
+    web.webListings = [item for item in web.webListings if item.url not in seen]
+    result = merge_store_results(SearchResults(
         products=[], budgetApplied=False, searchedStores=[store.name for store in stores if store.name in searched],
         unavailableStores=[store.name for store in stores if store.name not in searched],
-    )
-    if not catalog_products:
+    ), web)
+    candidates = [product for product in catalog_products if product.url not in seen][:DISCOVERY_LIMIT]
+    if not candidates:
         return result
 
-    candidates = list(catalog_products.values())[:DISCOVERY_LIMIT]
     popular = await asyncio.to_thread(popular_product_urls, [product.url for product in candidates])
     products = {
         index: product.model_copy(update={"popular": product.url in popular})
@@ -395,17 +475,48 @@ async def search_with_ai(
 
 
 async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> SearchResults:
-    urls = await asyncio.to_thread(saved_store_urls, user_id)
-    catalogs = tuple(dict.fromkeys(catalog for url in urls if (catalog := catalog_for_url(url))))
+    entries = await asyncio.to_thread(saved_store_entries, user_id)
+    catalogs = tuple(dict.fromkeys(catalog for _, url in entries if (catalog := catalog_for_url(url))))
+    web_stores = additional_stores(entries)
     named, search_text = named_storefronts(query)
-    storefronts = tuple(store for store in catalogs if not named or store in named)
+    named_web = {
+        domain: name for domain, name in web_stores.items()
+        if any(
+            re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", query, re.IGNORECASE)
+            for alias in {name, domain.split(".")[0]}
+            if len(alias) >= 2
+        )
+    }
+    storefronts = tuple(store for store in catalogs if store in named or not (named or named_web))
+    if named or named_web:
+        web_stores = named_web
     required, fit, limit, strict = parse_query(search_text)
-    if not storefronts:
-        scope = "no_stores" if not urls else "no_catalogs" if not catalogs else "retailer_not_saved"
+    if not storefronts and not web_stores:
+        scope = "no_stores" if not entries else "retailer_not_saved" if named else "no_catalogs"
         return SearchResults(
             products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[], scope=scope,
         )
 
+    async def native_results() -> SearchResults:
+        return await search_native_catalogs(
+            query, search_text, user_id, storefronts, required, fit, limit, strict, use_ai=use_ai,
+        )
+
+    # Indexed product links do not have reliable prices to check against a budget.
+    if limit is not None or not web_stores:
+        result = await native_results()
+        result.unpricedStoresOmitted = limit is not None and bool(web_stores)
+        return result
+    native, web = await asyncio.gather(native_results(), web_store_results(web_stores, query))
+    return merge_store_results(native, web)
+
+
+async def search_native_catalogs(
+    query: str, search_text: str, user_id: UUID, storefronts: tuple[Storefront, ...],
+    required: list[str], fit: list[str], limit: Decimal | None, strict: bool, *, use_ai: bool,
+) -> SearchResults:
+    if not storefronts:
+        return SearchResults(products=[], budgetApplied=limit is not None, searchedStores=[], unavailableStores=[])
     provider = load_assistant_provider("gemini") if use_ai and (required or fit) else None
     if provider and provider.api_key:
         products: dict[int, Product] = {}
@@ -467,12 +578,6 @@ async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> Sea
                 unavailableStores=[store.name for store in storefronts if store.name in unavailable and store.name not in searched],
                 searchMode="ai" if ranked else "keyword",
             )
-        if unavailable:
-            raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
-
-    result = await search_live(
+    return await search_live(
         storefronts, required, fit, limit, strict, query=search_text, match_keywords=True,
     )
-    if result.unavailableStores and not result.searchedStores:
-        raise HTTPException(status_code=503, detail="Live store search is temporarily unavailable.")
-    return result

@@ -167,6 +167,11 @@ def read_explore(user_id: UUID, args: ProductSearchArgs) -> dict:
              "pre_order": item.preOrder, "url": item.url}
             for item in result.products[:PAGE_SIZE]
         ],
+        "store_listings": [
+            {"name": item.name, "brand": item.brand, "url": item.url}
+            for item in result.webListings[:PAGE_SIZE]
+        ],
+        "unpriced_stores_omitted": result.unpricedStoresOmitted,
     }
 
 

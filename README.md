@@ -82,7 +82,7 @@ Run Gmail sync separately from the web service. For a beta, the worker can run f
 
 Sign in and open **My Stores** to save a connected catalog or a store website. Explore searches only the connected catalogs saved to your account. Stores without a connected catalog remain available as saved links. Use the store filter and lowest-price sort to compare results, then open the retailer listing to shop.
 
-Explore uses the existing `GEMINI_API_KEY` to search saved catalogs, refine the keywords once when useful, and rank real listings. The search sends the query, shopping preferences, and recent saved and purchased product names to Gemini. Store selection and explicit price caps are enforced by the backend. Explore can still return store results when Gemini is unavailable.
+Explore uses the existing `GEMINI_API_KEY` to search saved catalogs, refine the keywords once when useful, and rank real listings. The search sends the query, shopping preferences, and recent saved and purchased product names to Gemini. Store selection and explicit price caps are enforced by the backend. Explore can still return store results when Gemini is unavailable. When `TAVILY_API_KEY` is set, Explore also looks up indexed product pages within saved store domains that lack a built-in catalog. These cards open the store’s website and are excluded when a search specifies a budget.
 
 ## Saved products
 
