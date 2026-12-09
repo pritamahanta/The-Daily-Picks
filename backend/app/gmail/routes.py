@@ -178,6 +178,9 @@ def complete_connection(
                 record.email = email
                 record.encrypted_refresh_token = token
                 record.granted_scopes = scopes
+                if scope == READ_SCOPE and record.has_scope(READ_SCOPE):
+                    record.receipt_sync_token = record.receipt_sync_token or uuid4()
+                    record.order_update_sync_token = record.order_update_sync_token or uuid4()
             except GmailOAuthError:
                 logger.warning("Gmail authorization exchange failed")
                 message = "Could not connect Gmail. Close this tab and start again in the app."

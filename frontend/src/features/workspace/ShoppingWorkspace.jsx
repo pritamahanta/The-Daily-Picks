@@ -23,6 +23,7 @@ const primaryPages = [
 const pages = [
   ...primaryPages,
   { href: '#/connections', label: 'Connections' },
+  { href: '#/connections/gmail', label: 'Gmail', parent: '#/connections' },
   { href: '#/stores', label: 'My Stores', parent: '#/explore' },
   { href: '#/preferences', label: 'Preferences', parent: '#/explore' },
   { href: '#/saved', label: 'Saved items', parent: '#/explore' },
@@ -88,6 +89,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         <ExplorePage headingRef={heading} query={query} accessToken={accessToken} />
       ) : (
         <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="page-heading">
+          {page.href === '#/connections/gmail' && (
+            <a href="#/connections" className="mb-4 inline-flex min-h-9 items-center gap-2 text-sm text-stone-700 underline-offset-4 hover:underline">
+              <span aria-hidden="true">‹</span> Connections
+            </a>
+          )}
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-stone-300 pb-5 sm:mb-8 sm:pb-6">
             <h1 ref={heading} tabIndex={-1} id="page-heading" className="font-serif text-5xl leading-none tracking-[-0.055em] sm:text-7xl">
               {page.label}
@@ -105,7 +111,8 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
           {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
-          {page.href === '#/connections' && <ConnectionsPanel accessToken={accessToken} />}
+          {page.href === '#/connections' && <ConnectionsPanel />}
+          {page.href === '#/connections/gmail' && <ConnectionsPanel gmail accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}
