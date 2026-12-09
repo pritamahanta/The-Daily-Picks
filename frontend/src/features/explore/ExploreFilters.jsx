@@ -17,7 +17,7 @@ function FilterSection({ title, children }) {
 }
 
 export default function ExploreFilters({
-  accessToken, stores, unavailable, selectedStores, onStoresChange, order, onOrderChange,
+  accessToken, stores, unavailable, selectedStores, allStoresSelected, onStoresChange, order, onOrderChange,
   onPreferencesSaved, openByDefault,
 }) {
   const drawer = useRef(null)
@@ -60,7 +60,7 @@ export default function ExploreFilters({
             <FilterSection title="Stores">
               <fieldset className="grid gap-0.5">
                 <legend className="sr-only">Filter by store</legend>
-                <button type="button" aria-pressed={!selectedStores.length} onClick={() => onStoresChange([])}
+                <button type="button" aria-pressed={allStoresSelected} onClick={() => onStoresChange([])}
                   className="mb-1 min-h-8 justify-self-start rounded-sm border border-stone-300 px-2 text-sm aria-pressed:border-stone-700 aria-pressed:bg-[#eee8de]">
                   All stores
                 </button>

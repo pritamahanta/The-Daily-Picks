@@ -85,9 +85,13 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
     setAskOpen((open) => !open)
   }
 
-  function updateExplore(products) {
-    setExploreUpdate(products)
-    if (window.location.hash !== '#/explore') window.location.hash = '#/explore'
+  function updateExplore(update) {
+    setExploreUpdate(update)
+    const current = window.location.hash
+    const displayingExplore = current.split('?')[0] === '#/explore'
+    if (!displayingExplore || (!update.view && current !== '#/explore')) {
+      window.location.hash = '#/explore'
+    }
   }
 
   function purchaseChanged() {

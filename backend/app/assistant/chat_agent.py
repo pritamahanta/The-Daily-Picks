@@ -11,7 +11,12 @@ from app.assistant.agent import (
     OrderAnswer,
     question_input,
 )
-from app.assistant.explore_action import OPEN_STORE_IN_EXPLORE_TOOL, open_store_in_explore
+from app.assistant.explore_action import (
+    OPEN_STORE_IN_EXPLORE_TOOL,
+    UPDATE_EXPLORE_VIEW_TOOL,
+    open_store_in_explore,
+    update_explore_view,
+)
 from app.assistant.progress import TOOL_PROGRESS, ReportProgress, ignore_progress
 from app.assistant.store_actions import (
     FIND_STORE_TOOL,
@@ -117,6 +122,9 @@ def answer_chat_question(
                 return OrderAnswer.with_store_removal(action)
             elif call.function.name == OPEN_STORE_IN_EXPLORE_TOOL["name"]:
                 action = open_store_in_explore(user_id, call.function.arguments)
+                return OrderAnswer.with_explore_update(action)
+            elif call.function.name == UPDATE_EXPLORE_VIEW_TOOL["name"]:
+                action = update_explore_view(user_id, call.function.arguments)
                 return OrderAnswer.with_explore_update(action)
             else:
                 output = call_tool(user_id, call.function.name, call.function.arguments)

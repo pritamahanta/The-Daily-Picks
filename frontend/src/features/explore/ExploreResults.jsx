@@ -1,6 +1,7 @@
 import { getStoresRevision, subscribeToStoreChanges } from '../stores/storesApi.js'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
+import { allStores, applyExploreView, checkedStores, storeIsVisible } from './exploreView.js'
 import ExploreFilters from './ExploreFilters.jsx'
 import ExploreProductDetails from './ExploreProductDetails.jsx'
 import useListingImages from './useListingImages.js'
@@ -95,7 +96,7 @@ function ProductTile({ product, index, image, onImageError, onSelect }) {
 }
 
 export default function ExploreResults({ term, accessToken, openFilters, exploreUpdate, onExploreUpdateApplied }) {
-  const [selectedStores, setSelectedStores] = useState([])
+  const [storeView, setStoreView] = useState(allStores)
   const [order, setOrder] = useState('relevance')
   const [selected, setSelected] = useState(null)
   const [result, setResult] = useState(null)
@@ -163,10 +164,19 @@ export default function ExploreResults({ term, accessToken, openFilters, explore
   }, [storeRevision])
 
   useEffect(() => {
-    if (!isFeed || !exploreUpdate) return
-    setFeatured(exploreUpdate)
-    setSelectedStores([])
-    setOrder('relevance')
+    if (!exploreUpdate) return
+    if (exploreUpdate.view) {
+      setStoreView((current) => applyExploreView(current, exploreUpdate.view))
+      if (exploreUpdate.view.sort !== 'keep') setOrder(exploreUpdate.view.sort)
+    } else if (isFeed) {
+      setFeatured(exploreUpdate)
+      if (exploreUpdate.store_name) {
+        const name = exploreUpdate.products?.[0]?.brand ?? exploreUpdate.webListings?.[0]?.brand ?? exploreUpdate.store_name
+        setStoreView((current) => applyExploreView(current, { mode: 'add', include_stores: [name], exclude_stores: [] }))
+      }
+    } else {
+      return
+    }
     setFeedLimit(feedPageSize)
     window.scrollTo(0, 0)
     onExploreUpdateApplied?.()
@@ -188,10 +198,12 @@ export default function ExploreResults({ term, accessToken, openFilters, explore
   const candidates = isFeed
     ? interleaveProducts([...feedProducts.values()], (product) => product.brand)
     : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
-  const brands = [...new Set([...selectedStores, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
-  const products = selectedStores.length
-    ? candidates.filter((product) => selectedStores.includes(product.brand))
-    : candidates
+  const brands = [...new Set([
+    ...(storeView.include ?? []), ...storeView.exclude, ...candidates.map((product) => product.brand),
+  ])].sort()
+  const selectedStores = checkedStores(brands, storeView)
+  const allStoresSelected = storeView.include === null && !storeView.exclude.length
+  const products = candidates.filter((product) => storeIsVisible(product.brand, storeView))
   if (order === 'lowest-price') {
     products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
   }
@@ -210,11 +222,18 @@ export default function ExploreResults({ term, accessToken, openFilters, explore
     }, { rootMargin: '200px 0px' })
     observer.observe(sentinel.current)
     return () => observer.disconnect()
-  }, [hasMore, feedLimit, selectedStores, order])
+  }, [hasMore, feedLimit, storeView, order])
 
   const filters = (
-    <ExploreFilters accessToken={accessToken} stores={brands} unavailable={unavailable} selectedStores={selectedStores} order={order}
-      onStoresChange={(value) => { setSelectedStores(value); setFeedLimit(feedPageSize) }}
+    <ExploreFilters accessToken={accessToken} stores={brands} unavailable={unavailable} selectedStores={selectedStores}
+      allStoresSelected={allStoresSelected} order={order}
+      onStoresChange={(value) => {
+        setStoreView((current) => {
+          const next = typeof value === 'function' ? value(checkedStores(brands, current)) : value
+          return !next.length && typeof value !== 'function' ? allStores : { include: next, exclude: [] }
+        })
+        setFeedLimit(feedPageSize)
+      }}
       onOrderChange={(value) => { setOrder(value); setFeedLimit(feedPageSize) }}
       onPreferencesSaved={retrySearch} openByDefault={openFilters} />
   )
@@ -274,9 +293,9 @@ export default function ExploreResults({ term, accessToken, openFilters, explore
               : 'Enter a product name to search your stores.')}
           </p>
           <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-            {selectedStores.length > 0 && (
+            {!allStoresSelected && (
               <button type="button" className="min-h-9 cursor-pointer underline underline-offset-4"
-                onClick={() => { setSelectedStores([]); setFeedLimit(feedPageSize) }}>Clear filters</button>
+                onClick={() => { setStoreView(allStores); setFeedLimit(feedPageSize) }}>Clear filters</button>
             )}
             {!isFeed && <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>}
           </div>
