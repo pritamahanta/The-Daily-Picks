@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -46,3 +47,18 @@ def recent_saved_products(user_id: UUID) -> list[tuple[str, str]]:
     )
     with Session(get_engine()) as session:
         return [(url, name) for url, name in session.execute(statement)]
+
+
+def popular_product_urls(candidates: list[str]) -> set[str]:
+    if not candidates:
+        return set()
+    since = datetime.now(UTC) - timedelta(days=30)
+    statement = (
+        select(CollectionProduct.product_url)
+        .join(ProductCollection, ProductCollection.id == CollectionProduct.collection_id)
+        .where(CollectionProduct.product_url.in_(candidates), CollectionProduct.saved_at >= since)
+        .group_by(CollectionProduct.product_url)
+        .having(func.count(ProductCollection.user_id.distinct()) >= 3)
+    )
+    with Session(get_engine()) as session:
+        return set(session.scalars(statement))

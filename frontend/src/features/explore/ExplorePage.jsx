@@ -9,7 +9,7 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
   }, [term])
 
   return (
-    <main aria-labelledby="explore-heading" className="mx-auto w-full max-w-[100rem] px-4 py-7 sm:px-8 sm:py-10">
+    <main aria-labelledby="explore-heading" className="mx-auto w-full max-w-[112rem] px-4 py-7 sm:px-8 sm:py-10">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-8">
         <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="font-serif text-5xl leading-none tracking-tight sm:text-7xl">
           Explore
@@ -24,19 +24,17 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
       </div>
       {accessToken && (
         <p className="mb-4 text-xs text-stone-700">
-          Gemini uses your query, shopping preferences, and recent saved and purchased product names to rank matches.
+          Gemini can use your shopping preferences and recent saved and purchased product names to rank picks.
         </p>
       )}
-      {accessToken && term ? (
-        <ExploreResults key={term} term={term} accessToken={accessToken} />
+      {accessToken ? (
+        <ExploreResults key={term ? `search:${term}` : 'feed'} term={term} accessToken={accessToken} />
       ) : (
         <div className="rounded-md bg-[#eee8de] px-5 py-6 text-sm">
-          <p>{accessToken ? 'Search for a product across your saved stores.' : 'Sign in to search across your saved stores.'}</p>
-          {!accessToken && (
-            <a href="#/sign-in" className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
-              Sign in to Explore
-            </a>
-          )}
+          <p>Sign in to discover products from your saved stores.</p>
+          <a href="#/sign-in" className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
+            Sign in to Explore
+          </a>
         </div>
       )}
     </main>

@@ -15,10 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assistant.provider import load_assistant_provider
+from app.collections.history import popular_product_urls
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.explore.keyword_matching import has_styles, is_style, padded_words
-from app.explore.search_agent import FIT_OPTIONS, run_search_agent
+from app.explore.search_agent import FIT_OPTIONS, rank_discovery, run_search_agent
 from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
 from app.stores.models import SavedStore
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/api/explore", tags=["explore"])
 SHOPIFY_CDN = "cdn.shopify.com"
 RESULT_LIMIT = 10
 AGENT_BATCH_LIMIT = 16
+DISCOVERY_LIMIT = 32
 MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -73,6 +75,7 @@ class Product(BaseModel):
     preOrder: bool
     fitNote: str = ""
     matchReason: str | None = None
+    popular: bool = False
     image: str
     ratio: float
     url: str
@@ -295,6 +298,77 @@ async def search(
 ) -> SearchResults:
     response.headers["Cache-Control"] = "no-store"
     return await search_saved_stores(q, current_user.id, use_ai=False)
+
+
+@router.get("/feed", response_model=SearchResults)
+async def discovery_feed(
+    response: Response,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> SearchResults:
+    response.headers["Cache-Control"] = "no-store"
+    return await discover_saved_stores(current_user.id)
+
+
+async def discover_saved_stores(user_id: UUID) -> SearchResults:
+    urls = await asyncio.to_thread(saved_store_urls, user_id)
+    stores = tuple(dict.fromkeys(catalog for url in urls if (catalog := catalog_for_url(url))))
+    if not stores:
+        return SearchResults(
+            products=[], budgetApplied=False, searchedStores=[], unavailableStores=[],
+            scope="no_catalogs" if urls else "no_stores",
+        )
+
+    jobs = [(store, term) for store in stores for term in store.discovery_terms]
+    batches = await asyncio.gather(*(
+        asyncio.to_thread(
+            search_storefront, store, term.split(), [], None, False, set(), match_keywords=False,
+        )
+        for store, term in jobs
+    ))
+    searched = {store.name for (store, _), batch in zip(jobs, batches) if batch is not None}
+    catalog_products: dict[str, Product] = {}
+    for row in zip_longest(*(batch or [] for batch in batches)):
+        for product in row:
+            if product is not None:
+                catalog_products.setdefault(product.url, product)
+        if len(catalog_products) >= DISCOVERY_LIMIT:
+            break
+
+    result = SearchResults(
+        products=[], budgetApplied=False, searchedStores=[store.name for store in stores if store.name in searched],
+        unavailableStores=[store.name for store in stores if store.name not in searched],
+    )
+    if not catalog_products:
+        return result
+
+    candidates = list(catalog_products.values())[:DISCOVERY_LIMIT]
+    popular = await asyncio.to_thread(popular_product_urls, [product.url for product in candidates])
+    products = {
+        index: product.model_copy(update={"popular": product.url in popular})
+        for index, product in enumerate(candidates, start=1)
+    }
+    provider = load_assistant_provider("gemini")
+    ranked: dict[int, Product] = {}
+    if provider and provider.api_key:
+        context = await asyncio.to_thread(load_shopping_context, user_id)
+        if any(context.values()):
+            ranking = await rank_discovery(provider, context, [
+                {
+                    "id": identifier, "name": item.name, "store": item.brand, "category": item.category,
+                    "price_inr": item.price, "description": item.description[:140],
+                    "popular": item.popular, "pre_order": item.preOrder,
+                }
+                for identifier, item in products.items()
+            ])
+            if ranking is not None:
+                for match in ranking.matches:
+                    if match.id in products and match.id not in ranked:
+                        ranked[match.id] = products[match.id].model_copy(update={"matchReason": match.reason})
+
+    remaining = [product for identifier, product in products.items() if identifier not in ranked]
+    result.products = [*ranked.values(), *sorted(remaining, key=lambda product: not product.popular)]
+    result.searchMode = "ai" if ranked else "keyword"
+    return result
 
 
 @router.post("/search/ai", response_model=SearchResults)

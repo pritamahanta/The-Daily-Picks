@@ -9,6 +9,7 @@ class Storefront:
     origin: str
     mention: re.Pattern[str]
     audience: str | None = None
+    discovery_terms: tuple[str, ...] = ("shirt", "t-shirt", "pants", "hoodie")
 
 
 STOREFRONTS = (
@@ -17,9 +18,11 @@ STOREFRONTS = (
     Storefront(
         "Libas", "https://www.libas.in", re.compile(r"\blibas\b", re.I),
         audience="women",
+        discovery_terms=("kurta", "kurti", "suit", "dupatta"),
     ),
     Storefront(
         "House of Chikankari", "https://www.houseofchikankari.in", re.compile(r"\bhouse\s+of\s+chikankari\b", re.I),
+        discovery_terms=("kurta", "kurti", "suit", "dupatta"),
     ),
 )
 

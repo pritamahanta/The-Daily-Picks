@@ -10,10 +10,13 @@ const rupees = new Intl.NumberFormat('en-IN', {
 })
 
 const scopeMessages = {
-  no_stores: 'Add a store to search its products.',
+  no_stores: 'Save a searchable store to see its products here.',
   no_catalogs: 'Your saved stores don’t have searchable catalogs yet.',
   retailer_not_saved: 'Add that retailer to My Stores to search its catalog.',
 }
+
+const feedRatios = [0.78, 1, 0.68, 0.87, 0.74, 0.96]
+const feedColumns = 'columns-2 gap-3 sm:columns-3 lg:columns-4 xl:columns-5 2xl:columns-6 md:gap-4'
 
 export default function ExploreResults({ term, accessToken }) {
   const [category, setCategory] = useState('')
@@ -23,15 +26,17 @@ export default function ExploreResults({ term, accessToken }) {
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const dialog = useRef(null)
+  const isFeed = !term
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch(`${apiOrigin}/api/explore/search/ai`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ q: term }),
-      signal: controller.signal,
-    })
+    const request = { headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal }
+    if (term) {
+      request.method = 'POST'
+      request.headers['Content-Type'] = 'application/json'
+      request.body = JSON.stringify({ q: term })
+    }
+    fetch(`${apiOrigin}/api/explore/${term ? 'search/ai' : 'feed'}`, request)
       .then((response) => {
         if (!response.ok) throw new Error('Saved-store search failed')
         return response.json()
@@ -57,7 +62,23 @@ export default function ExploreResults({ term, accessToken }) {
     setAttempt((count) => count + 1)
   }
 
-  if (!result) return <p role="status" className="text-sm text-stone-700">Searching your stores…</p>
+  if (!result) {
+    return (
+      <>
+        <p role="status" className="mb-4 text-sm text-stone-700">
+          {isFeed ? 'Loading picks from your stores…' : 'Searching your stores…'}
+        </p>
+        {isFeed && (
+          <div aria-hidden="true" className={feedColumns}>
+            {Array.from({ length: 12 }, (_, index) => (
+              <div key={index} className="mb-4 break-inside-avoid rounded-xl bg-stone-200 motion-safe:animate-pulse"
+                style={{ aspectRatio: feedRatios[index % feedRatios.length] }} />
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
   const scopeMessage = scopeMessages[result.scope]
   const searched = result.searchedStores ?? []
   const unavailable = result.unavailableStores ?? []
@@ -71,10 +92,13 @@ export default function ExploreResults({ term, accessToken }) {
 
   return (
     <>
-      {result.searchMode === 'ai' && order === 'relevance' && candidates.length > 0 && (
+      {isFeed && candidates.length > 0 && (
+        <h2 className="mb-4 font-serif text-2xl tracking-tight">{result.searchMode === 'ai' ? 'Picks for you' : 'From your stores'}</h2>
+      )}
+      {!isFeed && result.searchMode === 'ai' && order === 'relevance' && candidates.length > 0 && (
         <p className="mb-2 text-sm font-medium">AI-ranked matches</p>
       )}
-      {searched.length > 0 && (
+      {!isFeed && searched.length > 0 && (
         <p className="mb-4 text-sm text-stone-700">
           Searched your stores · {searched.join(', ')}
           {result.rankedWithPreferences && order === 'relevance' && ' · Ranked using your preferences'}
@@ -82,11 +106,11 @@ export default function ExploreResults({ term, accessToken }) {
       )}
       {(result.error || unavailable.length > 0) && (
         <p role="status" className="mb-4 text-sm text-stone-700">
-          {result.error ? 'Your stores couldn’t be searched right now.' : `Couldn’t search ${unavailable.join(', ')}.`}{' '}
+          {result.error ? 'Your stores couldn’t be loaded right now.' : `Couldn’t load ${unavailable.join(', ')}.`}{' '}
           <button type="button" className="cursor-pointer underline underline-offset-4" onClick={retrySearch}>Try again</button>
         </p>
       )}
-      {candidates.length > 0 && (
+      {!isFeed && candidates.length > 0 && (
         <div className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3 border-y border-stone-300 py-3">
           <div className="grid gap-1 text-xs font-medium">
             <label htmlFor="explore-category">Category</label>
@@ -115,13 +139,15 @@ export default function ExploreResults({ term, accessToken }) {
         </div>
       )}
       {products.length > 0 ? (
-        <ul aria-label="Products" className="columns-2 gap-3 md:columns-3 md:gap-5 xl:columns-4 2xl:columns-5">
+        <ul aria-label={isFeed ? 'Discovery picks' : 'Search results'}
+          className={isFeed ? feedColumns : 'columns-2 gap-3 md:columns-3 md:gap-5 xl:columns-4 2xl:columns-5'}>
           {products.map((product, index) => (
             <li key={product.url} className="mb-5 break-inside-avoid md:mb-7">
               <button type="button" className="group block w-full cursor-pointer rounded-sm text-left"
                 onClick={() => setSelected(product)} aria-haspopup="dialog">
-                <span className="block overflow-hidden rounded-md bg-[#eae4d9]" style={{ aspectRatio: product.ratio }}>
-                  <img src={product.image} alt="" loading={index < 4 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
+                <span className="block overflow-hidden rounded-xl bg-[#eae4d9]"
+                  style={{ aspectRatio: isFeed ? feedRatios[index % feedRatios.length] : product.ratio }}>
+                  <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
                     className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
                 </span>
                 <span className="mt-2 block wrap-anywhere text-sm font-semibold leading-snug group-hover:underline md:text-base">{product.name}</span>
@@ -130,15 +156,16 @@ export default function ExploreResults({ term, accessToken }) {
                   <span>{product.priceFrom ? 'From ' : ''}{rupees.format(product.price)}</span>
                 </span>
                 {product.preOrder && <span className="mt-1 block text-xs text-stone-700">Pre-order</span>}
+                {isFeed && product.popular && <span className="mt-1 block text-xs text-[#43543b]">Popular with shoppers</span>}
                 {product.fitNote && <span className="mt-1 block text-xs text-stone-700">{product.fitNote}</span>}
               </button>
             </li>
           ))}
         </ul>
-      ) : !result.error && (
+      ) : !result.error && !(isFeed && unavailable.length > 0 && searched.length === 0) && (
         <div className="rounded-md bg-[#eee8de] px-5 py-6">
           <p className="font-medium">
-            {scopeMessage ?? (searched.length || unavailable.length
+            {scopeMessage ?? (isFeed ? 'No products are available from your saved stores right now.' : searched.length || unavailable.length
               ? 'No products match this search in your stores.'
               : 'Enter a product name to search your stores.')}
           </p>
@@ -148,7 +175,7 @@ export default function ExploreResults({ term, accessToken }) {
                 onClick={() => { setCategory(''); setBrand('') }}>Clear filters</button>
             )}
             <a href="#/stores" className="inline-flex min-h-9 items-center underline underline-offset-4">Open My Stores</a>
-            <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>
+            {!isFeed && <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>}
           </div>
         </div>
       )}
