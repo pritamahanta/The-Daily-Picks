@@ -8,6 +8,11 @@ const errorMessages = {
   503: 'Ask is unavailable right now. Please try again later.',
 }
 const lookupError = 'Couldn’t answer your question right now. Try again.'
+const starters = [
+  ['Track a delivery', 'Can you check the delivery status for order #'],
+  ['Follow up on a refund', 'Draft a refund follow-up for order #'],
+  ['Write to a store', 'Draft an email to '],
+]
 
 function plainAnswer(text) {
   return text.replace(/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g, (_, bold, code) => bold ?? code)
@@ -18,10 +23,15 @@ export default function AskPanel({ accessToken }) {
   const [turns, setTurns] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [pendingQuestion, setPendingQuestion] = useState('')
   const activeRequest = useRef(null)
   const questionField = useRef(null)
+  const conversationEnd = useRef(null)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
+  useEffect(() => {
+    if (pendingQuestion || turns.length) conversationEnd.current?.scrollIntoView({ block: 'end' })
+  }, [pendingQuestion, turns.length])
 
   function resetConversation() {
     setTurns([])
@@ -38,6 +48,7 @@ export default function AskPanel({ accessToken }) {
     const controller = new AbortController()
     activeRequest.current = controller
     setLoading(true)
+    setPendingQuestion(text)
     setError('')
     const previousTurns = turns.filter((turn) => !turn.localOnly).slice(-4).map(({ question, answer }) => ({
       question,
@@ -65,55 +76,85 @@ export default function AskPanel({ accessToken }) {
       if (!controller.signal.aborted) setError(lookupError)
     } finally {
       activeRequest.current = null
-      if (!controller.signal.aborted) setLoading(false)
+      if (!controller.signal.aborted) {
+        setLoading(false)
+        setPendingQuestion('')
+        questionField.current?.focus({ preventScroll: true })
+      }
     }
   }
 
   return (
-    <>
-      <div role="log" aria-label="Conversation">
-        {turns.length > 0 && (
-          <ol className="mb-6 grid gap-4">
+    <div className="min-w-0">
+      {!turns.length && !pendingQuestion && (
+        <div className="mb-7 rounded-2xl border border-stone-200 bg-[#fffcf6] p-5 sm:p-7">
+          <h2 className="font-serif text-2xl tracking-tight">What can I help you with?</h2>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {starters.map(([label, prompt]) => (
+              <button key={label} type="button" onClick={() => {
+                setQuestion(prompt)
+                questionField.current?.focus()
+              }} className="min-h-10 rounded-full border border-stone-300 px-3 text-sm hover:bg-[#eee7db]">
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div role="log" aria-label="Conversation" className="mb-4">
+        {(turns.length > 0 || pendingQuestion) && (
+          <ol className="grid gap-6">
             {turns.map(({ question, answer, draft }, index) => (
-              <li key={index} className="min-w-0 space-y-2">
-                <p className="whitespace-pre-wrap wrap-anywhere text-sm font-medium">{question}</p>
-                <p className="whitespace-pre-wrap wrap-anywhere border border-stone-300 bg-[#f1eee7] p-4 text-sm leading-relaxed sm:p-5">
+              <li key={index} className="grid min-w-0 gap-3">
+                <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm leading-relaxed">{question}</p>
+                <p className="mr-auto max-w-[95%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-bl-sm border border-stone-200 bg-[#fffcf6] px-4 py-3 text-sm leading-relaxed">
                   {answer}
                 </p>
                 {draft && <SupportEmailDraft accessToken={accessToken} draft={draft} />}
               </li>
             ))}
+            {pendingQuestion && (
+              <li className="grid min-w-0 gap-3">
+                <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm">{pendingQuestion}</p>
+                <p className="text-sm text-stone-700">Working on your request…</p>
+              </li>
+            )}
           </ol>
         )}
+        <div ref={conversationEnd} className="scroll-mb-36" />
       </div>
 
-      <form className="grid gap-4" onSubmit={submit} aria-busy={loading}>
-        <label htmlFor="order-question" className="text-sm font-medium">
-          Ask about an order
-        </label>
+      <form className="sticky bottom-0 z-10 grid gap-2 rounded-2xl border border-stone-300 bg-[#fffcf6] p-3 shadow-sm sm:p-4"
+        onSubmit={submit} aria-busy={loading}>
+        <label htmlFor="order-question" className="sr-only">Message Ask</label>
         <textarea
           ref={questionField}
           id="order-question"
-          className="account-input min-w-0 resize-y py-3"
-          rows={3}
+          className="min-w-0 resize-none rounded-lg p-2 text-base"
+          rows={2}
           maxLength={1000}
           required
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              event.preventDefault()
+              event.currentTarget.form.requestSubmit()
+            }
+          }}
           readOnly={loading}
           aria-describedby="order-question-details"
-          placeholder={turns.length ? 'Ask a follow-up' : 'Draft a refund follow-up for order #12345'}
+          placeholder={turns.length ? 'Ask a follow-up…' : 'Message Ask…'}
         />
-        <p id="order-question-details" className="text-sm text-stone-700">
-          Ask about a delivery or draft a support email. Include the store or order number if you know it.
-        </p>
-        <div className="flex flex-wrap items-center gap-4">
+        <p id="order-question-details" className="sr-only">Press Enter to send or Shift and Enter for a new line.</p>
+        {error && <p role="alert" className="px-2 text-sm text-red-800">{error}</p>}
+        <div className="flex flex-wrap items-center justify-end gap-4">
           <button
             type="submit"
             disabled={loading || !question.trim()}
-            className="min-h-12 bg-stone-950 px-5 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-60"
+            className="order-last min-h-10 rounded-full bg-[#303e29] px-5 text-sm font-medium text-white hover:bg-[#3c4732] disabled:opacity-60"
           >
-            Ask
+            Send
           </button>
           {turns.length > 0 && (
             <button
@@ -128,8 +169,6 @@ export default function AskPanel({ accessToken }) {
         </div>
       </form>
 
-      {loading && <p role="status" className="mt-5 text-sm text-stone-700">Checking your orders…</p>}
-      {error && <p role="alert" className="mt-5 text-sm text-red-800">{error}</p>}
-    </>
+    </div>
   )
 }

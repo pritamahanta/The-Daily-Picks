@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+import re
 from typing import Annotated
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_engine
 from app.purchases.models import Purchase, PurchaseItem
 from app.shipments.models import Shipment
+from app.stores.catalogs import STOREFRONTS
 
 
 class SearchArgs(BaseModel):
@@ -27,6 +29,7 @@ class ShipmentArgs(BaseModel):
 class DeliveryEmailDraft(BaseModel):
     subject: str
     body: str
+    recipient: str | None = None
 
 
 class RefundEmailDraft(DeliveryEmailDraft):
@@ -190,10 +193,16 @@ def draft_delivery_email(user_id: UUID, purchase_id: UUID) -> dict | DeliveryEma
     return format_delivery_email(record.store_name, record.order_number, record.expected_on)
 
 
+def support_recipient(store_name: str) -> str | None:
+    normalized = re.sub(r"[^a-z0-9]+", " ", store_name.casefold()).strip()
+    return next((store.support_email for store in STOREFRONTS if store.mention.fullmatch(normalized)), None)
+
+
 def format_delivery_email(store_name: str, order_number: str, expected_on: date) -> DeliveryEmailDraft:
     store_name = " ".join(store_name.split())
     order_number = " ".join(order_number.split())
     return DeliveryEmailDraft(
+        recipient=support_recipient(store_name),
         subject=f"Delivery update for order {order_number}",
         body=(
             f"Hello {store_name} support,\n\n"
@@ -209,6 +218,7 @@ def format_refund_email(store_name: str, order_number: str) -> RefundEmailDraft:
     store_name = " ".join(store_name.split())
     order_number = " ".join(order_number.split())
     return RefundEmailDraft(
+        recipient=support_recipient(store_name),
         subject=f"Refund follow-up for order {order_number}",
         body=(
             f"Hello {store_name} support,\n\n"

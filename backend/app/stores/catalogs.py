@@ -11,19 +11,23 @@ class Storefront:
     audience: str | None = None
     discovery_terms: tuple[str, ...] = ("shirt", "t-shirt", "pants", "hoodie")
     policies: tuple[tuple[str, str], ...] = ()
+    support_email: str | None = None
 
 
 STOREFRONTS = (
     Storefront(
         "5feet11", "https://www.5feet11.com", re.compile(r"\b5\s*feet\s*11\b", re.I),
+        support_email="support@5feet11.com",
         policies=(("Shipping", "/pages/shipping-policy"), ("Returns, exchanges & refunds", "/pages/return-policy")),
     ),
     Storefront(
         "Bonkers Corner", "https://www.bonkerscorner.com", re.compile(r"\bbonkers(?:\s*corner)?\b", re.I),
+        support_email="info@bonkerscorner.com",
         policies=(("Shipping", "/policies/shipping-policy"), ("Returns, exchanges & refunds", "/pages/return-exchange-policy")),
     ),
     Storefront(
         "Libas", "https://www.libas.in", re.compile(r"\blibas\b", re.I),
+        support_email="care@libas.in",
         audience="women",
         discovery_terms=("kurta", "kurti", "suit", "dupatta"),
         policies=(
@@ -33,6 +37,7 @@ STOREFRONTS = (
     ),
     Storefront(
         "House of Chikankari", "https://www.houseofchikankari.in", re.compile(r"\bhouse\s+of\s+chikankari\b", re.I),
+        support_email="info@houseofchikankari.in",
         discovery_terms=("kurta", "kurti", "suit", "dupatta"),
         policies=(("Shipping", "/pages/shipping-delivery-policy"), ("Returns, exchanges & refunds", "/pages/return-exchange-policy")),
     ),

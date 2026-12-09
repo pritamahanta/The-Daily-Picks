@@ -2,9 +2,8 @@ import { useState } from 'react'
 import GmailConnectionControls from './GmailConnectionControls.jsx'
 import { gmailRequest } from './gmailApi.js'
 
-export default function SendWithGmail({ accessToken, subject, body, onDraftLock }) {
+export default function SendWithGmail({ accessToken, recipient, subject, body, onDraftLock }) {
   const [connection, setConnection] = useState(null)
-  const [recipient, setRecipient] = useState('')
   const [action, setAction] = useState('')
   const [notice, setNotice] = useState(null)
   const [sendAttempt, setSendAttempt] = useState(null)
@@ -13,11 +12,11 @@ export default function SendWithGmail({ accessToken, subject, body, onDraftLock 
 
   async function send(event) {
     event.preventDefault()
-    if (action || sent || !connection?.can_send || !connection.email) return
+    if (action || sent || !connection?.can_send || !connection.email || !recipient) return
     const attempt = sendAttempt ?? {
       request_id: crypto.randomUUID(),
       sender: connection.email,
-      recipient: recipient.trim(),
+      recipient,
       subject: subject.trim(),
       body: body.trim(),
     }
@@ -62,7 +61,7 @@ export default function SendWithGmail({ accessToken, subject, body, onDraftLock 
     }
   }
 
-  let sendLabel = sent ? 'Sent' : 'Send email'
+  let sendLabel = sent ? 'Sent' : 'Send via Gmail'
   if (sendAttempt && !sent) sendLabel = retryOriginal ? 'Retry original send' : 'Check send status'
 
   return (
@@ -70,28 +69,16 @@ export default function SendWithGmail({ accessToken, subject, body, onDraftLock 
       <GmailConnectionControls
         accessToken={accessToken}
         purpose="send"
+        compact
         onConnectionChange={setConnection}
         disabled={!!action}
       />
       {connection?.configured && connection.can_send && connection.email && (
         <form onSubmit={send} className="grid min-w-0 gap-3" aria-busy={action === 'send'}>
-          <p className="wrap-anywhere text-stone-700">From {connection.email}</p>
-          <label className="grid min-w-0 gap-2 font-medium">
-            To
-            <input
-              type="email"
-              className="account-input min-w-0"
-              value={recipient}
-              onChange={(event) => setRecipient(event.target.value)}
-              readOnly={sendAttempt !== null}
-              maxLength={254}
-              required
-            />
-          </label>
           <button
             type="submit"
-            disabled={!!action || sent || !recipient.trim() || !subject.trim() || !body.trim()}
-            className="min-h-11 w-fit bg-stone-950 px-4 text-white hover:bg-stone-800 disabled:opacity-60"
+            disabled={!!action || sent || !recipient || !subject.trim() || !body.trim()}
+            className="min-h-11 w-fit rounded-lg bg-[#303e29] px-4 font-medium text-white hover:bg-[#3c4732] disabled:opacity-60"
           >
             {sendLabel}
           </button>

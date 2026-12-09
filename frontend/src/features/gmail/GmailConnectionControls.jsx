@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { gmailRequest } from './gmailApi.js'
 
-export default function GmailConnectionControls({ accessToken, purpose, onConnectionChange, disabled }) {
+export default function GmailConnectionControls({ accessToken, purpose, onConnectionChange, disabled, compact = false }) {
   const [connection, setConnection] = useState(null)
   const [refresh, setRefresh] = useState(0)
   const [action, setAction] = useState('')
@@ -129,12 +129,12 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
               {connectLabel}
             </button>
           )}
-          {connection.email && (
+          {!compact && connection.email && (
             <button type="button" onClick={disconnect} disabled={!!action || disabled || awaitingConsent} className="underline underline-offset-4 disabled:opacity-60">
               Disconnect Gmail
             </button>
           )}
-          {(!managing || awaitingConsent) && (
+          {((!managing && (!compact || !allowed)) || awaitingConsent) && (
             <button type="button" onClick={checkConnection} disabled={!!action || disabled}
               className="underline underline-offset-4 disabled:opacity-60">
               {managing ? 'Refresh' : 'Check connection'}
