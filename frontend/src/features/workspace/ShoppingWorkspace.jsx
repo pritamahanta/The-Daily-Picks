@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import AskPanel from '../assistant/AskPanel.jsx'
+import AskWorkspace from '../assistant/AskWorkspace.jsx'
 import SavedProductsPanel from '../collections/SavedProductsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
@@ -16,7 +16,6 @@ const primaryPages = [
   { href: '#/explore', label: 'Explore' },
   { href: '#/orders', label: 'Orders', title: 'My Orders' },
   { href: '#/history', label: 'History' },
-  { href: '#/ask', label: 'Ask' },
 ]
 
 const pages = [
@@ -30,7 +29,6 @@ const pages = [
 const homeLinks = [
   { href: '#/orders', title: 'Track orders', detail: 'Check shipments and pending refunds.' },
   { href: '#/history', title: 'Purchase history', detail: 'Review completed orders and monthly spending.' },
-  { href: '#/ask', title: 'Ask about an order', detail: 'Check delivery status or draft a support email.' },
 ]
 
 function resolvePath(path, view) {
@@ -38,7 +36,7 @@ function resolvePath(path, view) {
   if (path === '#/receipts') return '#/orders'
   if (path === '#/overview') return '#/history'
   if (path === '#/collections') return '#/saved'
-  if (path === '#/preferences') return '#/explore'
+  if (path === '#/preferences' || path === '#/ask') return '#/explore'
   return path
 }
 
@@ -50,6 +48,9 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   const orders = page.href === '#/orders'
   const history = page.href === '#/history'
   const heading = useRef(null)
+  const askTrigger = useRef(null)
+  const askOpener = useRef(null)
+  const [askOpen, setAskOpen] = useState(path === '#/ask')
   const [purchaseVersion, setPurchaseVersion] = useState(0)
   const { accessToken } = session
 
@@ -57,6 +58,10 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
     heading.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
   }, [page])
+
+  useEffect(() => {
+    if (path === '#/ask') setAskOpen(true)
+  }, [path])
 
   useEffect(() => {
     if (!orders && !history) return
@@ -73,6 +78,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
     }
   }, [orders, history])
 
+  function toggleAsk(event) {
+    askOpener.current = event.currentTarget
+    setAskOpen((open) => !open)
+  }
+
   function purchaseChanged() {
     setPurchaseVersion((version) => version + 1)
   }
@@ -85,6 +95,9 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         currentPage={page.href}
         overlay={home}
         onSignOut={onSignOut}
+        onAsk={toggleAsk}
+        askOpen={askOpen}
+        askTrigger={askTrigger}
         searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}
       />
 
@@ -98,6 +111,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
                 <span className="mt-1 block text-sm leading-relaxed text-stone-700">{detail}</span>
               </a>
             ))}
+            <button type="button" onClick={toggleAsk} aria-haspopup="dialog" aria-expanded={askOpen} aria-controls="ask-workspace"
+              className="group block bg-[#f7f4ed] px-5 py-6 text-left hover:bg-[#eee7db] sm:px-8 sm:py-8">
+              <span className="font-serif text-2xl tracking-tight underline-offset-4 group-hover:underline">Ask about an order</span>
+              <span className="mt-1 block text-sm leading-relaxed text-stone-700">Check delivery status or draft a support email.</span>
+            </button>
           </nav>
         </main>
       ) : page.href === '#/explore' ? (
@@ -127,10 +145,10 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
           {page.href === '#/connections' && <ConnectionsPanel />}
           {page.href === '#/connections/gmail' && <ConnectionsPanel gmail accessToken={accessToken} />}
-          {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}
       {home && <HomeFooter />}
+      <AskWorkspace accessToken={accessToken} open={askOpen} onClose={() => setAskOpen(false)} trigger={askTrigger} opener={askOpener} />
     </>
   )
 }

@@ -17,7 +17,7 @@ function HeaderIcon({ name }) {
   )
 }
 
-export default function ShoppingHeader({ links, active, currentPage = active, overlay = false, onSignOut, searchTerm = '' }) {
+export default function ShoppingHeader({ links, active, currentPage = active, overlay = false, onSignOut, onAsk, askOpen, askTrigger, searchTerm = '' }) {
   const [scrolled, setScrolled] = useState(false)
   const [searchText, setSearchText] = useState(searchTerm)
 
@@ -51,6 +51,12 @@ export default function ShoppingHeader({ links, active, currentPage = active, ov
               {label}
             </a>
           ))}
+          {onAsk && (
+            <button ref={askTrigger} type="button" aria-haspopup="dialog" aria-expanded={askOpen} aria-controls="ask-workspace"
+              onClick={onAsk} className="inline-flex min-h-9 items-center text-xs font-semibold underline-offset-4 hover:underline aria-expanded:underline">
+              Ask
+            </button>
+          )}
         </nav>
         <a href="#/" className="shopping-wordmark px-1 py-1 text-3xl leading-none tracking-tight sm:text-[2.1rem]">
           The Daily Picks

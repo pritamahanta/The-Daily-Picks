@@ -22,7 +22,7 @@ function plainAnswer(text) {
   return text.replace(/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g, (_, bold, code) => bold ?? code)
 }
 
-export default function AskPanel({ accessToken }) {
+export default function AskPanel({ accessToken, open }) {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState([])
   const [error, setError] = useState('')
@@ -31,12 +31,12 @@ export default function AskPanel({ accessToken }) {
   const [progress, setProgress] = useState('')
   const activeRequest = useRef(null)
   const questionField = useRef(null)
-  const conversationEnd = useRef(null)
+  const transcript = useRef(null)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
   useEffect(() => {
-    if (pendingQuestion || turns.length) conversationEnd.current?.scrollIntoView({ block: 'end' })
-  }, [pendingQuestion, turns.length])
+    if (open && (pendingQuestion || turns.length)) transcript.current.scrollTop = transcript.current.scrollHeight
+  }, [open, pendingQuestion, turns.length])
 
   function resetConversation() {
     setTurns([])
@@ -52,6 +52,7 @@ export default function AskPanel({ accessToken }) {
 
     const controller = new AbortController()
     activeRequest.current = controller
+    questionField.current?.focus({ preventScroll: true })
     setLoading(true)
     setQuestion('')
     setPendingQuestion(text)
@@ -90,60 +91,60 @@ export default function AskPanel({ accessToken }) {
         setLoading(false)
         setPendingQuestion('')
         setProgress('')
-        questionField.current?.focus({ preventScroll: true })
       }
     }
   }
 
   return (
-    <div className="min-w-0">
-      {!turns.length && !pendingQuestion && (
-        <div className="mb-7 rounded-2xl border border-stone-200 bg-[#fffcf6] p-5 sm:p-7">
-          <h2 className="font-serif text-2xl tracking-tight">What can I help you with?</h2>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {starters.map(([label, prompt]) => (
-              <button key={label} type="button" onClick={() => {
-                setQuestion(prompt)
-                questionField.current?.focus()
-              }} className="min-h-10 rounded-full border border-stone-300 px-3 text-sm hover:bg-[#eee7db]">
-                {label}
-              </button>
-            ))}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref={transcript} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-5">
+        {!turns.length && !pendingQuestion && (
+          <div className="py-4">
+            <h3 className="font-serif text-2xl tracking-tight">What can I help you with?</h3>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {starters.map(([label, prompt]) => (
+                <button key={label} type="button" onClick={() => {
+                  setQuestion(prompt)
+                  questionField.current?.focus()
+                }} className="min-h-10 rounded-full border border-stone-300 px-3 text-sm hover:bg-[#eee7db]">
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
-      <div role="log" aria-label="Conversation" className="mb-4">
-        {(turns.length > 0 || pendingQuestion) && (
-          <ol className="grid gap-6">
-            {turns.map(({ question, answer, draft, showStores, storeProposal, storeRemoval }, index) => (
-              <li key={index} className="grid min-w-0 gap-3">
-                <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm leading-relaxed">{question}</p>
-                <p className="mr-auto max-w-[95%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-bl-sm border border-stone-200 bg-[#fffcf6] px-4 py-3 text-sm leading-relaxed">
-                  {answer}
-                  {showStores && (
-                    <a href="#/stores" className="mt-2 block underline underline-offset-4">View My Stores</a>
-                  )}
-                </p>
-                {storeProposal && <StoreConfirmation accessToken={accessToken} store={storeProposal} />}
-                {storeRemoval?.length > 0 && <StoreRemovalConfirmation accessToken={accessToken} stores={storeRemoval} />}
-                {draft && <SupportEmailDraft accessToken={accessToken} draft={draft} />}
-              </li>
-            ))}
-            {pendingQuestion && (
-              <li className="grid min-w-0 gap-3">
-                <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm">{pendingQuestion}</p>
-                <p className="flex items-center gap-2 text-sm text-stone-700">
-                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#637055] motion-safe:animate-pulse" />
-                  {progress}
-                </p>
-              </li>
-            )}
-          </ol>
         )}
-        <div ref={conversationEnd} className="scroll-mb-36" />
+        <div role="log" aria-label="Conversation">
+          {(turns.length > 0 || pendingQuestion) && (
+            <ol className="grid gap-6">
+              {turns.map(({ question, answer, draft, showStores, storeProposal, storeRemoval }, index) => (
+                <li key={index} className="grid min-w-0 gap-3">
+                  <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm leading-relaxed">{question}</p>
+                  <p className="mr-auto max-w-[95%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-bl-sm border border-stone-200 bg-[#fffcf6] px-4 py-3 text-sm leading-relaxed">
+                    {answer}
+                    {showStores && (
+                      <a href="#/stores" className="mt-2 block underline underline-offset-4">View My Stores</a>
+                    )}
+                  </p>
+                  {storeProposal && <StoreConfirmation accessToken={accessToken} store={storeProposal} />}
+                  {storeRemoval?.length > 0 && <StoreRemovalConfirmation accessToken={accessToken} stores={storeRemoval} />}
+                  {draft && <SupportEmailDraft accessToken={accessToken} draft={draft} />}
+                </li>
+              ))}
+              {pendingQuestion && (
+                <li className="grid min-w-0 gap-3">
+                  <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm">{pendingQuestion}</p>
+                  <p className="flex items-center gap-2 text-sm text-stone-700">
+                    <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#637055] motion-safe:animate-pulse" />
+                    {progress}
+                  </p>
+                </li>
+              )}
+            </ol>
+          )}
+        </div>
       </div>
 
-      <form className="sticky bottom-0 z-10 grid gap-2 rounded-2xl border border-stone-300 bg-[#fffcf6] p-3 shadow-sm sm:p-4"
+      <form className="m-3 grid shrink-0 gap-1 rounded-xl border border-stone-300 bg-[#fffcf6] p-2 sm:m-4"
         onSubmit={submit} aria-busy={loading}>
         <label htmlFor="order-question" className="sr-only">Message Ask</label>
         <textarea
@@ -180,7 +181,7 @@ export default function AskPanel({ accessToken }) {
               type="button"
               onClick={resetConversation}
               disabled={loading}
-              className="min-h-12 text-sm underline underline-offset-4 disabled:opacity-60"
+              className="min-h-10 text-sm underline underline-offset-4 disabled:opacity-60"
             >
               New conversation
             </button>

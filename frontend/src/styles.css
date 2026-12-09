@@ -94,6 +94,22 @@
     outline-color: white;
   }
 
+  .ask-workspace {
+    position: fixed;
+    right: max(0.75rem, env(safe-area-inset-right));
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    z-index: 30;
+    width: min(31rem, calc(100% - 1.5rem));
+    height: min(42rem, calc(100dvh - 2rem));
+    @apply overflow-hidden rounded-2xl border border-stone-300 bg-[#fbf8f0] text-[#24201c] shadow-2xl;
+  }
+
+  @media (max-width: 39.99rem) {
+    .ask-workspace {
+      height: min(38rem, 86dvh);
+    }
+  }
+
   .explore-filter {
     @apply min-h-10 max-w-full rounded-sm border border-stone-400 bg-[#fffcf6] px-2 text-sm font-normal;
   }
