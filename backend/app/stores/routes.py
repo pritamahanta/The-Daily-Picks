@@ -99,10 +99,14 @@ def save_store(
     payload: SaveStoreRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SavedStoreResponse:
+    return save_store_for_user(current_user.id, payload)
+
+
+def save_store_for_user(user_id: UUID, payload: SaveStoreRequest) -> SavedStoreResponse:
     statement = (
         insert(SavedStore)
         .values(
-            user_id=current_user.id,
+            user_id=user_id,
             name=payload.name,
             website_url=str(payload.website_url),
         )

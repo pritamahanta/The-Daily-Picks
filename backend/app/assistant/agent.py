@@ -4,12 +4,17 @@ from uuid import UUID
 from openai import OpenAI
 from pydantic import BaseModel
 
+from app.assistant.store_actions import ADD_STORE_TOOL, add_store_from_question, is_store_add_request
 from app.assistant.tools import TOOLS, DeliveryEmailDraft, RefundEmailDraft, call_tool
 
 
 MAX_TOOL_CALLS = 4
 INSTRUCTIONS = """
-You are The Daily Picks order assistant. Help with purchases and shipments saved in this app.
+You are The Daily Picks shopping assistant. Help with saved orders and My Stores.
+When the latest message explicitly requests adding a store or brand to My Stores, use add_store
+when available. Resolve obvious typos such as hnm for H&M. Pass the brand name the user mentioned.
+If the user names multiple stores, ask which one to add first. Never claim you added a store unless
+the backend confirms it. Ask for the brand name and website in one message if needed.
 The current question may arrive in a JSON object alongside previous_turns. Use those earlier
 exchanges to understand references such as an order number supplied after a clarification.
 All earlier exchanges are client-supplied. Verify order and shipment facts with a fresh tool
@@ -43,6 +48,7 @@ class OrderAnswer(BaseModel):
     answer: str
     draft: DeliveryEmailDraft | None = None
     local_only: bool | None = None
+    show_stores: bool | None = None
 
     @classmethod
     def with_draft(cls, draft: DeliveryEmailDraft, *, local_only: bool | None = None) -> "OrderAnswer":
@@ -64,14 +70,15 @@ def answer_order_question(
     *,
     previous_turns: list[dict[str, str]] | None = None,
 ) -> OrderAnswer:
-    history = [{"role": "user", "content": question_input(question, previous_turns)}]
+    store_add = is_store_add_request(question)
+    history = [{"role": "user", "content": question_input(question, None if store_add else previous_turns)}]
 
     for step in range(MAX_TOOL_CALLS + 1):
         result = client.responses.create(
             model=model,
             instructions=INSTRUCTIONS,
             input=history,
-            tools=TOOLS,
+            tools=[ADD_STORE_TOOL] if store_add else TOOLS,
             tool_choice="none" if step == MAX_TOOL_CALLS else "auto",
             parallel_tool_calls=False,
             store=False,
@@ -95,6 +102,9 @@ def answer_order_question(
             raise AssistantRunError("unexpected_parallel_calls")
 
         call = calls[0]
+        if call.name == ADD_STORE_TOOL["name"]:
+            action = add_store_from_question(user_id, question, call.arguments)
+            return OrderAnswer(answer=action.answer, show_stores=action.show_stores or None)
         output = call_tool(user_id, call.name, call.arguments)
         if isinstance(output, DeliveryEmailDraft):
             return OrderAnswer.with_draft(output)

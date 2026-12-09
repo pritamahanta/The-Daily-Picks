@@ -10,10 +10,11 @@ from app.assistant.agent import (
     OrderAnswer,
     question_input,
 )
+from app.assistant.store_actions import ADD_STORE_TOOL, add_store_from_question, is_store_add_request
 from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
 
 
-CHAT_TOOLS = [
+*CHAT_TOOLS, CHAT_ADD_STORE_TOOL = [
     {
         "type": "function",
         "function": {
@@ -22,7 +23,7 @@ CHAT_TOOLS = [
             "parameters": tool["parameters"],
         },
     }
-    for tool in TOOLS
+    for tool in [*TOOLS, ADD_STORE_TOOL]
 ]
 
 
@@ -35,9 +36,11 @@ def answer_chat_question(
     provider: str,
     previous_turns: list[dict[str, str]] | None = None,
 ) -> OrderAnswer:
+    store_add = is_store_add_request(question)
+    tools = [CHAT_ADD_STORE_TOOL] if store_add else CHAT_TOOLS
     messages = [
         {"role": "system", "content": INSTRUCTIONS},
-        {"role": "user", "content": question_input(question, previous_turns)},
+        {"role": "user", "content": question_input(question, None if store_add else previous_turns)},
     ]
     if provider == "Gemini":
         request_options = {"max_tokens": 1600}
@@ -54,7 +57,7 @@ def answer_chat_question(
         completion = client.chat.completions.create(
             model=model,
             messages=messages,
-            tools=CHAT_TOOLS,
+            tools=tools,
             tool_choice="auto" if remaining_calls else "none",
             **request_options,
         )
@@ -73,13 +76,16 @@ def answer_chat_question(
             raise AssistantRunError("empty_answer")
         if len(calls) > remaining_calls:
             raise AssistantRunError("tool_budget_exhausted")
-        if any(call.type != "function" for call in calls):
+        if any(call.type != "function" for call in calls) or (store_add and len(calls) != 1):
             raise AssistantRunError("unexpected_tool_calls")
 
         # Gemini attaches opaque thought signatures to tool calls. Replay the
         # assistant message as returned before appending the corresponding results.
         messages.append(message.model_dump(exclude_none=True))
         for call in calls:
+            if call.function.name == ADD_STORE_TOOL["name"]:
+                action = add_store_from_question(user_id, question, call.function.arguments)
+                return OrderAnswer(answer=action.answer, show_stores=action.show_stores or None)
             output = call_tool(user_id, call.function.name, call.function.arguments)
             if isinstance(output, DeliveryEmailDraft):
                 return OrderAnswer.with_draft(output)

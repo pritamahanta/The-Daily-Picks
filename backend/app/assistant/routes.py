@@ -11,6 +11,7 @@ from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_que
 from app.assistant.chat_agent import answer_chat_question
 from app.assistant.imported_orders import ImportedOrderLookup, answer_imported_order_question, lookup_imported_order
 from app.assistant.provider import load_assistant_provider
+from app.assistant.store_actions import is_store_add_request
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -79,7 +80,8 @@ def ask_assistant(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> OrderAnswer:
-    local_answer = answer_imported_order_question(current_user.id, payload.question)
+    store_add = is_store_add_request(payload.question)
+    local_answer = None if store_add else answer_imported_order_question(current_user.id, payload.question)
     if local_answer is not None:
         response.headers["Cache-Control"] = "no-store"
         return local_answer
@@ -130,7 +132,10 @@ def ask_assistant(
     except AssistantRunError as error:
         logger.warning("Order assistant lookup stopped reason=%s", error)
         raise HTTPException(
-            status_code=502, detail="The assistant could not complete this lookup. Try a specific order number."
+            status_code=502, detail=(
+                "Couldn’t add that store. Try including the store name and website."
+                if store_add else "The assistant could not complete this lookup. Try a specific order number."
+            ),
         ) from None
 
     response.headers["Cache-Control"] = "no-store"
