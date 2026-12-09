@@ -15,7 +15,7 @@ import useShoppingLocation from './useShoppingLocation.js'
 const primaryPages = [
   { href: '#/', label: 'Home' },
   { href: '#/explore', label: 'Explore' },
-  { href: '#/orders', label: 'Orders' },
+  { href: '#/orders', label: 'Orders', title: 'My Orders' },
   { href: '#/history', label: 'History' },
   { href: '#/ask', label: 'Ask' },
 ]
@@ -96,7 +96,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           )}
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-stone-300 pb-5 sm:mb-8 sm:pb-6">
             <h1 ref={heading} tabIndex={-1} id="page-heading" className="font-serif text-5xl leading-none tracking-[-0.055em] sm:text-7xl">
-              {page.label}
+              {page.title ?? page.label}
             </h1>
           </div>
           {orders && (

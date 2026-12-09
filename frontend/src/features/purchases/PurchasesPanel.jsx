@@ -142,7 +142,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
   return (
     <section aria-labelledby="purchases-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="purchases-heading" className="text-lg font-medium">
+        <h2 id="purchases-heading" className={activeOnly ? 'sr-only' : 'text-lg font-medium'}>
           {activeOnly ? 'In progress' : showAll ? 'All purchases' : 'Completed orders'}
         </h2>
         {activeOnly && !formOpen && (
@@ -152,7 +152,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
               setSavedMessage('')
               setFormOpen(true)
             }}
-            className="text-sm font-medium underline underline-offset-4"
+            className="ml-auto text-sm font-medium underline underline-offset-4"
           >
             Add order
           </button>

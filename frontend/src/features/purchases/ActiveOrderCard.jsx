@@ -25,7 +25,7 @@ function orderStage(purchase) {
   const { pending_shipments: pending, shipped_shipments: shipped, delivered_shipments: delivered,
     pending_refunds: refunds } = purchase
   if (delivered && (pending || shipped)) return 'Partially delivered'
-  if (shipped) return 'In transit'
+  if (shipped) return 'Shipped'
   if (pending) return 'Awaiting shipment'
   if (refunds) return 'Refund pending'
   return 'Order recorded'
@@ -35,7 +35,7 @@ function OrderItemPhoto({ source }) {
   const [failedSource, setFailedSource] = useState(null)
   const visible = source && source !== failedSource
   return (
-    <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-[#eee8de] sm:size-12">
+    <span aria-hidden="true" className="grid h-14 w-10 shrink-0 place-items-center overflow-hidden rounded bg-[#eee8de] sm:h-16 sm:w-12">
       {visible ? (
         <img src={source} alt="" loading="lazy" referrerPolicy="no-referrer"
           className="size-full object-cover" onError={() => setFailedSource(source)} />
@@ -53,76 +53,82 @@ export default function ActiveOrderCard({ purchase, photos, accessToken, onOrder
     pending_refunds: pendingRefunds } = purchase
   const expected = completion ?? nextDelivery
   const late = expected && new Date(expected + 'T00:00:00').getTime() < new Date().setHours(0, 0, 0, 0)
-  const remaining = items.length - 2
   const photoFor = (item) => photos.get(orderPhotoKey(store, item.name))
   const retailer = storeKey(store)
   const trackedAt = Object.hasOwn(trackingPages, retailer) ? trackingPages[retailer] : null
 
+  const status = orderStage(purchase)
+  const statusTone = purchase.shipped_shipments || purchase.delivered_shipments
+    ? 'bg-[#edf2e6] text-[#304725]'
+    : 'bg-[#f1ebe0] text-stone-700'
+
   return (
-    <li>
-      <details className="group overflow-hidden rounded-xl border border-stone-300 bg-[#fffcf6]"
-        onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary className="block cursor-pointer list-none p-4 hover:bg-[#f4efe5] sm:p-5 [&::-webkit-details-marker]:hidden">
-          <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <span className="font-semibold wrap-anywhere">{store}</span>
-            <span className="flex items-center gap-3">
-              <span className="font-semibold tabular-nums">{formatTotal(total, currency)}</span>
-              <span aria-hidden="true" className="inline-block text-stone-500 transition-transform group-open:rotate-180 motion-reduce:transition-none">⌄</span>
-            </span>
-          </span>
-          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            <span className="rounded-full bg-[#e8ecdf] px-2.5 py-1 font-medium text-[#304725]">{orderStage(purchase)}</span>
-            <time dateTime={date} className="text-stone-700">{formatDate(date)}</time>
-            {expected && (
-              <span className={late ? 'text-red-800' : 'text-stone-700'}>
-                {late ? 'Overdue · ' : ''}{completion ? 'Expected ' : 'Next delivery '}
-                <time dateTime={expected}>{formatDate(expected)}</time>
-              </span>
-            )}
-          </span>
-          {items.length > 0 && (
-            <span className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-              {items.slice(0, 2).map((item) => (
-                <span key={item.id} className="flex min-w-0 max-w-full items-center gap-2 text-sm">
-                  <OrderItemPhoto source={photoFor(item)} />
-                  <span className="max-w-40 truncate sm:max-w-48">{item.name}</span>
-                </span>
-              ))}
-              {remaining > 0 && <span className="text-xs text-stone-600">+{remaining} more</span>}
-            </span>
-          )}
-        </summary>
-        {open && (
-          <div className="space-y-5 border-t border-stone-200 px-4 py-4 sm:px-5">
-            {number && <p className="text-sm font-medium wrap-anywhere">Order {number}</p>}
-            <PurchaseShipments purchaseId={id} accessToken={accessToken} onOrderChanged={onOrderChanged}
-              trackingPage={trackedAt} inline />
-            {items.length > 0 && (
-              <section aria-label="Order items">
-                <h3 className="mb-2 text-sm font-semibold">Items</h3>
-                <ul className="divide-y divide-stone-200">
-                  {items.map((item) => (
-                    <li key={item.id} className="flex items-center gap-3 py-2 text-sm">
-                      <OrderItemPhoto source={photoFor(item)} />
-                      <div className="min-w-0 flex-1">
-                        <p className="wrap-anywhere font-medium">{item.name}</p>
-                        <p className="text-xs text-stone-700">Qty {item.quantity}{item.variant && <> · {item.variant}</>}</p>
-                      </div>
-                      {item.unit_price_minor != null && (
-                        <p className="shrink-0 tabular-nums">{formatTotal(item.unit_price_minor, currency)} each</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {pendingRefunds > 0 && (
-              <PurchaseRefunds purchaseId={id} accessToken={accessToken} currency={currency}
-                onSpendingChanged={onSpendingChanged} onOrderChanged={onOrderChanged} summary="Refund details" />
-            )}
+    <li className="overflow-hidden rounded-lg border border-stone-300 bg-[#fffcf6]">
+      <article aria-labelledby={`order-title-${id}`}>
+        <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 sm:px-5">
+          <div className="min-w-0">
+            <h3 id={`order-title-${id}`} className="text-sm font-semibold wrap-anywhere">
+              {number || store}
+            </h3>
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-stone-600">
+              {number && <span>{store}</span>}
+              <time dateTime={date}>{formatDate(date)}</time>
+              <span className="font-medium tabular-nums text-stone-800">Total {formatTotal(total, currency)}</span>
+            </p>
           </div>
+          <span className={'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ' + statusTone}>
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{status}
+          </span>
+        </header>
+
+        {items.length > 0 ? (
+          <ul className="divide-y divide-stone-200 px-4 py-1 sm:px-5">
+            {items.map((item) => (
+              <li key={item.id} className="flex items-center gap-3 py-3">
+                <OrderItemPhoto source={photoFor(item)} />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium wrap-anywhere">{item.name}</p>
+                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-700">
+                    {item.unit_price_minor != null && (
+                      <span className="tabular-nums">{formatTotal(item.unit_price_minor, currency)}</span>
+                    )}
+                    <span>Qty: {item.quantity}</span>
+                    {item.variant && <span className="wrap-anywhere">{item.variant}</span>}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-4 py-4 text-sm text-stone-600 sm:px-5">Item details are unavailable.</p>
         )}
-      </details>
+
+        <button type="button" aria-expanded={open} aria-controls={`order-status-${id}`}
+          aria-label={`${open ? 'Hide status' : 'Check status'} for ${number || store}`}
+          onClick={() => setOpen((current) => !current)}
+          className="block min-h-11 w-full border-t border-stone-200 bg-[#f0f1e9] px-4 py-2 text-center text-sm font-semibold text-[#304725] hover:bg-[#e8ecdf]">
+          {open ? 'Hide status' : 'Check status'}
+        </button>
+
+        <div id={`order-status-${id}`} hidden={!open}>
+          {open && (
+            <div className="space-y-3 border-t border-stone-200 px-4 py-4 sm:px-5">
+              {expected && (
+                <p className={'text-sm ' + (late ? 'text-red-800' : 'text-stone-700')}>
+                  {late ? 'Overdue · ' : ''}{completion ? 'Expected delivery ' : 'Next delivery '}
+                  <time dateTime={expected}>{formatDate(expected)}</time>
+                </p>
+              )}
+              <PurchaseShipments purchaseId={id} accessToken={accessToken} onOrderChanged={onOrderChanged}
+                trackingPage={trackedAt} inline />
+              {pendingRefunds > 0 && (
+                <PurchaseRefunds purchaseId={id} accessToken={accessToken} currency={currency}
+                  onSpendingChanged={onSpendingChanged} onOrderChanged={onOrderChanged} summary="Refund details" />
+              )}
+            </div>
+          )}
+        </div>
+      </article>
     </li>
   )
 }
