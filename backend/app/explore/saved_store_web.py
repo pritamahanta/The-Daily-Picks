@@ -83,31 +83,53 @@ class StoreSearchUnavailable(Exception):
     pass
 
 
+def request_store_pages(key: str, domain: str, query: str, *, images: bool) -> list:
+    response = httpx.post(
+        "https://api.tavily.com/search",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "query": query, "include_domains": [domain],
+            "search_depth": "basic", "max_results": 10, "include_images": images,
+            "include_answer": False, "include_raw_content": False,
+        },
+        timeout=5.0 if images else 8.0,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        logger.warning("Saved store lookup received an invalid results payload")
+        raise StoreSearchUnavailable
+    return results
+
+
+def basic_lookup_needed(error: httpx.HTTPError) -> bool:
+    return isinstance(error, httpx.TimeoutException) or (
+        isinstance(error, httpx.HTTPStatusError) and error.response.status_code in {400, 422}
+    )
+
+
 @lru_cache(maxsize=256)
 def query_store(domain: str, query: str, _cache_window: int) -> tuple:
     key = os.getenv("TAVILY_API_KEY", "").strip()
     if not key:
+        logger.warning("Saved store lookup unavailable: TAVILY_API_KEY is empty")
         raise StoreSearchUnavailable
-    # The external search provider queries the indexed site. Only its fixed API host is contacted.
+    # Both attempts are limited to the saved domain. Do not retry quota or credential errors.
     try:
-        response = httpx.post(
-            "https://api.tavily.com/search",
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "query": query, "include_domains": [domain], "include_domains_mode": "restrict",
-                "search_depth": "basic", "max_results": 12, "include_images": True,
-                "include_answer": False, "include_raw_content": False,
-            },
-            timeout=6.0,
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Saved store search failed: %s", type(exc).__name__)
+        try:
+            results = request_store_pages(key, domain, query, images=True)
+        except httpx.HTTPError as error:
+            if not basic_lookup_needed(error):
+                raise
+            logger.info("Retrying saved store lookup without images")
+            results = request_store_pages(key, domain, query, images=False)
+    except httpx.HTTPStatusError as error:
+        logger.warning("Saved store lookup returned HTTP %s", error.response.status_code)
         raise StoreSearchUnavailable from None
-    results = payload.get("results") if isinstance(payload, dict) else None
-    if not isinstance(results, list):
-        raise StoreSearchUnavailable
+    except (httpx.HTTPError, ValueError) as error:
+        logger.warning("Saved store lookup failed: %s", type(error).__name__)
+        raise StoreSearchUnavailable from None
     return product_rows(results, domain)
 
 

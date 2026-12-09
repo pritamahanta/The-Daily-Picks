@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import re
 from decimal import Decimal
 from itertools import zip_longest
@@ -27,6 +28,7 @@ from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
 from app.stores.models import SavedStore
 
 router = APIRouter(prefix="/api/explore", tags=["explore"])
+logger = logging.getLogger(__name__)
 
 RESULT_LIMIT = 10
 AGENT_BATCH_LIMIT = 16
@@ -285,7 +287,9 @@ async def web_store_results(stores: dict[str, str], query: str) -> SearchResults
 
     tasks = [asyncio.create_task(fetch(domain)) for domain in stores]
     try:
-        await asyncio.wait(tasks, timeout=9.0)
+        _, pending = await asyncio.wait(tasks, timeout=17.0)
+        if pending:
+            logger.warning("Saved store lookup deadline reached for %d of %d stores", len(pending), len(tasks))
         batches = []
         for name, task in zip(stores.values(), tasks):
             rows = task.result() if task.done() else None
