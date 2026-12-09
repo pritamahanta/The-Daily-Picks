@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import StoreConfirmation from './StoreConfirmation.jsx'
 import StoreRemovalConfirmation from './StoreRemovalConfirmation.jsx'
 import SupportEmailDraft from './SupportEmailDraft.jsx'
+import { assistantName } from './assistantName.js'
 import { askOrderQuestion, readAskResponse } from './assistantApi.js'
 
 const errorMessages = {
-  401: 'Sign in again to use Ask.',
+  401: `Sign in again to use ${assistantName}.`,
   422: 'Could not read this question. Edit it or start a new conversation.',
-  503: 'Ask is unavailable right now. Please try again later.',
+  503: `${assistantName} is unavailable right now. Please try again later.`,
 }
 const lookupError = 'Couldn’t answer your question right now. Try again.'
 const starters = [
@@ -22,7 +23,7 @@ function plainAnswer(text) {
   return text.replace(/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g, (_, bold, code) => bold ?? code)
 }
 
-export default function AskPanel({ accessToken, open }) {
+export default function AskPanel({ accessToken, open, onClose, closeButton }) {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState([])
   const [error, setError] = useState('')
@@ -39,6 +40,11 @@ export default function AskPanel({ accessToken, open }) {
   }, [open, pendingQuestion, turns.length])
 
   function resetConversation() {
+    activeRequest.current?.abort()
+    activeRequest.current = null
+    setLoading(false)
+    setPendingQuestion('')
+    setProgress('')
     setTurns([])
     setQuestion('')
     setError('')
@@ -86,7 +92,7 @@ export default function AskPanel({ accessToken, open }) {
         setError(errorMessages[requestError.status] ?? lookupError)
       }
     } finally {
-      activeRequest.current = null
+      if (activeRequest.current === controller) activeRequest.current = null
       if (!controller.signal.aborted) {
         setLoading(false)
         setPendingQuestion('')
@@ -96,7 +102,25 @@ export default function AskPanel({ accessToken, open }) {
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-stone-200 px-4">
+        <h2 id="ask-workspace-title" className="min-w-0 truncate font-serif text-2xl leading-none tracking-tight">{assistantName}</h2>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" aria-label="New conversation" title="New conversation" onClick={resetConversation}
+            className="grid size-10 place-items-center rounded-lg text-stone-700 hover:bg-[#eee8de]">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5H5v14h14v-7M11 13l1-3 6-6 2 2-6 6-3 1Z" />
+            </svg>
+          </button>
+          <button ref={closeButton} type="button" aria-label={`Close ${assistantName}`} title={`Close ${assistantName}`} onClick={onClose}
+            className="grid size-10 place-items-center rounded-lg text-stone-700 hover:bg-[#eee8de]">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      </header>
       <div ref={transcript} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-5">
         {!turns.length && !pendingQuestion && (
           <div className="py-4">
@@ -144,13 +168,13 @@ export default function AskPanel({ accessToken, open }) {
         </div>
       </div>
 
-      <form className="m-3 grid shrink-0 gap-1 rounded-xl border border-stone-300 bg-[#fffcf6] p-2 sm:m-4"
+      <form className="relative m-3 grid shrink-0 gap-1 rounded-xl border border-stone-300 bg-[#fffcf6] p-2 sm:m-4"
         onSubmit={submit} aria-busy={loading}>
-        <label htmlFor="order-question" className="sr-only">Message Ask</label>
+        <label htmlFor="order-question" className="sr-only">Message {assistantName}</label>
         <textarea
           ref={questionField}
           id="order-question"
-          className="min-w-0 resize-none rounded-lg p-2 text-base"
+          className="min-h-12 min-w-0 resize-none rounded-lg py-2 ps-2 pe-14 text-base"
           rows={2}
           maxLength={1000}
           required
@@ -164,29 +188,17 @@ export default function AskPanel({ accessToken, open }) {
           }}
           readOnly={loading}
           aria-describedby="order-question-details"
-          placeholder={turns.length || loading ? 'Ask a follow-up…' : 'Message Ask…'}
+          placeholder={turns.length || loading ? 'Ask a follow-up…' : 'Type a message…'}
         />
         <p id="order-question-details" className="sr-only">Press Enter to send or Shift and Enter for a new line.</p>
         {error && <p role="alert" className="px-2 text-sm text-red-800">{error}</p>}
-        <div className="flex flex-wrap items-center justify-end gap-4">
-          <button
-            type="submit"
-            disabled={loading || !question.trim()}
-            className="order-last min-h-10 rounded-full bg-[#303e29] px-5 text-sm font-medium text-white hover:bg-[#3c4732] disabled:opacity-60"
-          >
-            Send
-          </button>
-          {turns.length > 0 && (
-            <button
-              type="button"
-              onClick={resetConversation}
-              disabled={loading}
-              className="min-h-10 text-sm underline underline-offset-4 disabled:opacity-60"
-            >
-              New conversation
-            </button>
-          )}
-        </div>
+        <button type="submit" disabled={loading || !question.trim()} aria-label="Send message" title="Send message"
+          className="absolute right-2 top-2 grid size-10 place-items-center rounded-full bg-[#303e29] text-white hover:bg-[#3c4732] disabled:opacity-50">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 20V4m-6 6 6-6 6 6" />
+          </svg>
+        </button>
       </form>
 
     </div>

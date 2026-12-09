@@ -1,3 +1,4 @@
+import { assistantName } from '../assistant/assistantName.js'
 import { useEffect, useState } from 'react'
 import { gmailRequest } from './gmailApi.js'
 
@@ -109,8 +110,8 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
             onGrant={() => connect('receipts')}
           />
           <Permission
-            title="Send emails from Ask"
-            description="Review a draft in Ask and send it from Gmail when you’re ready."
+            title={`Send emails from ${assistantName}`}
+            description={`Review a draft in ${assistantName} and send it from Gmail when you’re ready.`}
             allowed={connection.can_send}
             disabled={!!action || awaitingConsent}
             onGrant={() => connect('send')}

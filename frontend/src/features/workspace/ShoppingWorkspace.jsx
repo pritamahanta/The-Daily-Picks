@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AskWorkspace from '../assistant/AskWorkspace.jsx'
+import { assistantName } from '../assistant/assistantName.js'
 import SavedProductsPanel from '../collections/SavedProductsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
@@ -95,9 +96,6 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         currentPage={page.href}
         overlay={home}
         onSignOut={onSignOut}
-        onAsk={toggleAsk}
-        askOpen={askOpen}
-        askTrigger={askTrigger}
         searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}
       />
 
@@ -113,7 +111,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             ))}
             <button type="button" onClick={toggleAsk} aria-haspopup="dialog" aria-expanded={askOpen} aria-controls="ask-workspace"
               className="group block bg-[#f7f4ed] px-5 py-6 text-left hover:bg-[#eee7db] sm:px-8 sm:py-8">
-              <span className="font-serif text-2xl tracking-tight underline-offset-4 group-hover:underline">Ask about an order</span>
+              <span className="font-serif text-2xl tracking-tight underline-offset-4 group-hover:underline">{assistantName}</span>
               <span className="mt-1 block text-sm leading-relaxed text-stone-700">Check delivery status or draft a support email.</span>
             </button>
           </nav>
@@ -148,6 +146,15 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         </main>
       )}
       {home && <HomeFooter />}
+      <button ref={askTrigger} type="button" onClick={toggleAsk} aria-haspopup="dialog" aria-expanded={askOpen}
+        aria-controls="ask-workspace" aria-label={`${askOpen ? 'Close' : 'Open'} ${assistantName}`}
+        className="fixed top-1/2 right-0 z-30 flex -translate-y-1/2 rotate-180 items-center gap-2 rounded-e-lg bg-[#2b3424] px-1.5 py-3 text-xs font-medium text-white [writing-mode:vertical-rl] hover:bg-[#3c4733]">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 rotate-180" fill="none" stroke="currentColor"
+          strokeWidth="1.6" strokeLinejoin="round">
+          <path d="M4 5h16v11H9l-5 4V5ZM8 10h8m-8 3h5" />
+        </svg>
+        {assistantName}
+      </button>
       <AskWorkspace accessToken={accessToken} open={askOpen} onClose={() => setAskOpen(false)} trigger={askTrigger} opener={askOpener} />
     </>
   )

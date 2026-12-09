@@ -1,3 +1,4 @@
+import { assistantName } from '../assistant/assistantName.js'
 import GmailConnectionControls from './GmailConnectionControls.jsx'
 
 const gmailIcon = 'https://knowledge.workspace.google.com/static/images/icons/product/gmail.svg'
@@ -16,7 +17,7 @@ export default function ConnectionsPanel({ gmail = false, accessToken }) {
       <section aria-label="Gmail permissions" className="max-w-2xl">
         <div className="mb-6 flex items-center gap-3">
           <GmailIcon />
-          <p className="text-sm leading-relaxed text-stone-700">Track orders from your emails and send support messages you draft in Ask.</p>
+          <p className="text-sm leading-relaxed text-stone-700">Track orders from your emails and send support messages you draft in {assistantName}.</p>
         </div>
         <GmailConnectionControls accessToken={accessToken} purpose="manage" />
       </section>

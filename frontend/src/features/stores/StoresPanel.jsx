@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import StoreLogo from './StoreLogo.jsx'
-import { listCatalogs, listStores, removeStore, saveStore } from './storesApi.js'
+import { getStoresRevision, listCatalogs, listStores, removeStore, saveStore, subscribeToStoreChanges } from './storesApi.js'
 
 export default function StoresPanel({ accessToken }) {
   const [stores, setStores] = useState(null)
@@ -12,6 +12,7 @@ export default function StoresPanel({ accessToken }) {
   const [saveError, setSaveError] = useState('')
   const [removeError, setRemoveError] = useState('')
   const [notice, setNotice] = useState('')
+  const storeRevision = useSyncExternalStore(subscribeToStoreChanges, getStoresRevision)
   const addButton = useRef(null)
   const nameInput = useRef(null)
 
@@ -29,13 +30,21 @@ export default function StoresPanel({ accessToken }) {
         if (!response.ok) throw new Error('Store list failed')
 
         const savedStores = await response.json()
-        if (!controller.signal.aborted) setStores(savedStores)
+        if (!controller.signal.aborted) {
+          setStores(savedStores)
+          setLoadError('')
+        }
       } catch {
         if (!controller.signal.aborted) setLoadError('Could not load your stores.')
       }
     }
 
     loadStores()
+    return () => controller.abort()
+  }, [accessToken, loadAttempt, storeRevision])
+
+  useEffect(() => {
+    const controller = new AbortController()
     listCatalogs(accessToken, controller.signal)
       .then((response) => response.ok ? response.json() : [])
       .then((available) => {
@@ -92,7 +101,7 @@ export default function StoresPanel({ accessToken }) {
       if (!response.ok) throw new Error('Save failed')
 
       const saved = await response.json()
-      setStores((previous) => [saved, ...previous])
+      setStores((previous) => [saved, ...(previous ?? []).filter((entry) => entry.id !== saved.id)])
       setNotice(`${saved.name} added.`)
       closeAdd()
     } catch {

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { getStoresRevision, subscribeToStoreChanges } from '../stores/storesApi.js'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import ExploreFilters from './ExploreFilters.jsx'
 import ExploreProductDetails from './ExploreProductDetails.jsx'
@@ -100,6 +101,7 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const [feedLimit, setFeedLimit] = useState(feedPageSize)
+  const storeRevision = useSyncExternalStore(subscribeToStoreChanges, getStoresRevision)
   const dialog = useRef(null)
   const sentinel = useRef(null)
   const isFeed = !term
@@ -143,7 +145,7 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
       controller.abort()
       window.clearTimeout(retryTimer)
     }
-  }, [term, attempt, accessToken])
+  }, [term, attempt, accessToken, storeRevision])
 
   useEffect(() => {
     if (selected) dialog.current.showModal()
