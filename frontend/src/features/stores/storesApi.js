@@ -26,3 +26,10 @@ export function saveStore(accessToken, store) {
     body: JSON.stringify(store),
   })
 }
+
+export function removeStore(accessToken, storeId) {
+  return fetch(`${storesUrl}/${storeId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+}
