@@ -3,7 +3,9 @@ import json
 import logging
 import re
 from decimal import Decimal
+from functools import lru_cache
 from itertools import zip_longest
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 from urllib.parse import urlencode, urlsplit
@@ -21,7 +23,7 @@ from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.explore.keyword_matching import has_styles, is_style, padded_words
 from app.explore.product_details import PRODUCT_PATH, ProductDetails, fetch_product_details, plain_text, product_image_url
-from app.explore.saved_store_web import StoreListing, search_store_pages, store_domain
+from app.explore.saved_store_web import StoreListing, discovery_query, search_store_pages, store_domain
 from app.explore.search_agent import FIT_OPTIONS, rank_discovery, run_search_agent
 from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
@@ -32,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 RESULT_LIMIT = 10
 AGENT_BATCH_LIMIT = 16
-DISCOVERY_LIMIT = 32
+DISCOVERY_RANK_LIMIT = 32
 MAX_RESPONSE_BYTES = 1_000_000
 
 
@@ -166,7 +168,7 @@ def normalize_product(
         return None
     if not re.fullmatch(r"/products/[a-z0-9][a-z0-9_-]*/?", link.path):
         return None
-    image = product_image_url(raw_image, storefront, width=640)
+    image = product_image_url(raw_image, storefront, width=640, allow_alias=True)
     if image is None:
         return None
 
@@ -275,7 +277,7 @@ def additional_stores(entries: list[tuple[str, str]]) -> dict[str, str]:
     return stores
 
 
-async def web_store_results(stores: dict[str, str], query: str) -> SearchResults:
+async def web_store_results(stores: dict[str, str], query: str | None = None) -> SearchResults:
     result = SearchResults(products=[], budgetApplied=False, searchedStores=[], unavailableStores=[])
     if not stores:
         return result
@@ -283,7 +285,7 @@ async def web_store_results(stores: dict[str, str], query: str) -> SearchResults
 
     async def fetch(domain: str):
         async with slots:
-            return await asyncio.to_thread(search_store_pages, domain, query)
+            return await asyncio.to_thread(search_store_pages, domain, query or discovery_query(domain, stores[domain]))
 
     tasks = [asyncio.create_task(fetch(domain)) for domain in stores]
     try:
@@ -397,6 +399,18 @@ async def discovery_feed(
     return await discover_saved_stores(current_user.id)
 
 
+class DiscoveryStoreUnavailable(Exception):
+    pass
+
+
+@lru_cache(maxsize=192)
+def discovery_batch(store: Storefront, term: str, _cache_window: int) -> tuple[Product, ...]:
+    batch = search_storefront(store, term.split(), [], None, False, set(), match_keywords=False)
+    if batch is None:
+        raise DiscoveryStoreUnavailable
+    return tuple(batch)
+
+
 async def discover_saved_stores(user_id: UUID) -> SearchResults:
     entries = await asyncio.to_thread(saved_store_entries, user_id)
     stores = tuple(dict.fromkeys(catalog for _, url in entries if (catalog := catalog_for_url(url))))
@@ -408,20 +422,33 @@ async def discover_saved_stores(user_id: UUID) -> SearchResults:
         )
 
     jobs = [(store, term) for store in stores for term in store.discovery_terms]
+    slots = asyncio.Semaphore(8)
+    window = int(monotonic() // 600)
+
+    async def lookup(store: Storefront, term: str):
+        async with slots:
+            try:
+                return await asyncio.to_thread(discovery_batch, store, term, window)
+            except DiscoveryStoreUnavailable:
+                return None
+
     batches, web = await asyncio.gather(
-        asyncio.gather(*(
-            asyncio.to_thread(
-                search_storefront, store, term.split(), [], None, False, set(), match_keywords=False,
-            )
-            for store, term in jobs
-        )),
-        web_store_results(web_stores, "new arrivals clothing products shop online"),
+        asyncio.gather(*(lookup(store, term) for store, term in jobs)),
+        web_store_results(web_stores),
     )
     searched = {store.name for (store, _), batch in zip(jobs, batches) if batch is not None}
     by_store: dict[Storefront, dict[str, Product]] = {store: {} for store in stores}
     for (store, _), batch in zip(jobs, batches):
         for product in batch or []:
             by_store[store].setdefault(product.url, product)
+
+    # A store catalog can fail or return no sellable items. Try indexed products for that store.
+    fallback_stores = {store_domain(store.origin): store.name for store, items in by_store.items() if not items}
+    if fallback_stores:
+        fallback = await web_store_results(fallback_stores)
+        web.webListings.extend(fallback.webListings)
+        web.searchedStores.extend(fallback.searchedStores)
+        web.unavailableStores.extend(fallback.unavailableStores)
 
     catalog_products = [
         product for row in zip_longest(*(items.values() for items in by_store.values()))
@@ -435,7 +462,7 @@ async def discover_saved_stores(user_id: UUID) -> SearchResults:
         products=[], budgetApplied=False, searchedStores=[store.name for store in stores if store.name in searched],
         unavailableStores=[store.name for store in stores if store.name not in searched],
     ), web)
-    candidates = [product for product in catalog_products if product.url not in seen][:DISCOVERY_LIMIT]
+    candidates = [product for product in catalog_products if product.url not in seen]
     if not candidates:
         return result
 
@@ -455,11 +482,11 @@ async def discover_saved_stores(user_id: UUID) -> SearchResults:
                     "price_inr": item.price, "description": item.description[:140],
                     "popular": item.popular, "pre_order": item.preOrder,
                 }
-                for identifier, item in products.items()
+                for identifier, item in list(products.items())[:DISCOVERY_RANK_LIMIT]
             ])
             if ranking is not None:
                 for match in ranking.matches:
-                    if match.id in products and match.id not in ranked:
+                    if 1 <= match.id <= min(len(products), DISCOVERY_RANK_LIMIT) and match.id not in ranked:
                         ranked[match.id] = products[match.id].model_copy(update={"matchReason": match.reason})
 
     remaining = [product for identifier, product in products.items() if identifier not in ranked]
@@ -487,7 +514,7 @@ async def search_saved_stores(query: str, user_id: UUID, *, use_ai: bool) -> Sea
         domain: name for domain, name in web_stores.items()
         if any(
             re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", query, re.IGNORECASE)
-            for alias in {name, domain.split(".")[0]}
+            for alias in {name, re.sub(r"\s+india$", "", name, flags=re.I), domain.split(".")[0]}
             if len(alias) >= 2
         )
     }

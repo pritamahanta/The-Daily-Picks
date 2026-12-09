@@ -15,6 +15,7 @@ const scopeMessages = {
   retailer_not_saved: 'Add that retailer to My Stores to search its catalog.',
 }
 
+const feedPageSize = 24
 const feedRatios = [0.76, 1.13, 0.63, 0.87, 0.71, 0.97, 0.67, 0.81, 1.03, 0.73, 0.91]
 const feedColumns = 'columns-2 gap-3 sm:columns-3 lg:columns-4 xl:columns-5 2xl:columns-6 md:gap-4'
 
@@ -99,6 +100,7 @@ export default function ExploreResults({ term, accessToken }) {
   const [selected, setSelected] = useState(null)
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  const [feedLimit, setFeedLimit] = useState(feedPageSize)
   const dialog = useRef(null)
   const isFeed = !term
 
@@ -149,6 +151,7 @@ export default function ExploreResults({ term, accessToken }) {
 
   function retrySearch() {
     setResult(null)
+    setFeedLimit(feedPageSize)
     setAttempt((count) => count + 1)
   }
 
@@ -185,6 +188,8 @@ export default function ExploreResults({ term, accessToken }) {
   if (order === 'lowest-price') {
     products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
   }
+
+  const visibleProducts = isFeed ? products.slice(0, feedLimit) : products
 
   return (
     <>
@@ -235,7 +240,7 @@ export default function ExploreResults({ term, accessToken }) {
       )}
       {products.length > 0 ? (
         <ProductGrid label={isFeed ? 'Discovery picks' : 'Search results'}>
-          {products.map((product, index) => (
+          {visibleProducts.map((product, index) => (
             <li key={product.url} className="min-w-0">
               <ProductTile product={product} index={index} onSelect={setSelected} />
             </li>
@@ -256,6 +261,14 @@ export default function ExploreResults({ term, accessToken }) {
             <a href="#/stores" className="inline-flex min-h-9 items-center underline underline-offset-4">Open My Stores</a>
             {!isFeed && <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>}
           </div>
+        </div>
+      )}
+      {isFeed && visibleProducts.length < products.length && (
+        <div className="mt-6 flex justify-center">
+          <button type="button" className="min-h-11 rounded-full border border-stone-400 px-5 text-sm hover:bg-stone-200"
+            onClick={() => setFeedLimit((limit) => limit + feedPageSize)}>
+            Show more products
+          </button>
         </div>
       )}
       <dialog

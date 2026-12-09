@@ -14,6 +14,23 @@ PRODUCT_PATH = re.compile(
     r"/(?:products?|p|dp|pdp|ip|item)/[^/]+|/productpage\.\d+\.html$|-p\d+\.html$",
     re.IGNORECASE,
 )
+MANYAVAR_PRODUCT = re.compile(r"/en-in/[^/]+/[^/]+/[a-z]{1,8}\d{5,}\.html$", re.I)
+DISCOVERY_QUERIES = {
+    "manyavar.com": "Manyavar kurta pajama sets sherwani individual product buy India",
+    "hm.com": "H&M India cotton T-shirts shirts trousers productpage buy",
+    "zara.com": "Zara India T-shirts shirts trousers new arrivals individual product",
+    "vastramay.com": "Vastramay kurta sets sherwani individual product buy India",
+    "shopfreezestudios.com": "Freeze Studios graphic tee hoodie individual product buy",
+}
+NON_PRODUCT_SEGMENT = re.compile(
+    r"(?:collections?|categories|category|search|cart|checkout|account|blogs?|news|policies|pages|help|"
+    r"shipping|returns|stores|store-locator|about|contact|privacy|terms)(?:[._-].*)?$", re.I,
+)
+PRICE = re.compile(r"(?:₹|\bINR\b|\bRs\.?(?=\s|\d)|\bUSD\b|\bGBP\b|\bEUR\b|[$£€])\s*\d[\d,.]*", re.I)
+ITEM_ACTION = re.compile(
+    r"\b(?:add to (?:cart|bag|basket)|buy now|sold out|out of stock|in stock|product (?:details|description)|"
+    r"select (?:size|colou?r)|sku)\b", re.I,
+)
 WWW_PREFIX = re.compile(r"^www\d*\.")
 
 
@@ -47,6 +64,24 @@ def store_domain(website: str) -> str | None:
     return WWW_PREFIX.sub("", link.hostname) if link else None
 
 
+def product_page(path: str, domain: str, snippet: object) -> bool:
+    if PRODUCT_PATH.search(path) or (domain == "manyavar.com" and MANYAVAR_PRODUCT.fullmatch(path)):
+        return True
+    parts = [part for part in path.split("/") if part]
+    # Other storefronts use custom paths. Require item-specific text and a non-navigation URL.
+    if not parts or any(NON_PRODUCT_SEGMENT.fullmatch(part) for part in parts):
+        return False
+    slug = parts[-1]
+    return bool(
+        re.search(r"[-_\d]", slug) and isinstance(snippet, str)
+        and PRICE.search(snippet) and ITEM_ACTION.search(snippet)
+    )
+
+
+def discovery_query(domain: str, store_name: str) -> str:
+    return DISCOVERY_QUERIES.get(domain, f"{store_name} official shop individual product pages buy online")
+
+
 def product_rows(results: list, domain: str) -> tuple:
     rows = {}
     for result in results:
@@ -56,7 +91,7 @@ def product_rows(results: list, domain: str) -> tuple:
         title = result.get("title")
         if (
             not link or WWW_PREFIX.sub("", link.hostname) != domain
-            or not PRODUCT_PATH.search(link.path)
+            or not product_page(link.path, domain, result.get("content"))
             or not isinstance(title, str) or not title.strip()
         ):
             continue
@@ -74,7 +109,7 @@ def product_rows(results: list, domain: str) -> tuple:
                 image = source
                 break
         rows.setdefault(url, (title, url, image))
-        if len(rows) == 8:
+        if len(rows) == 12:
             break
     return tuple(rows.values())
 
@@ -89,7 +124,7 @@ def request_store_pages(key: str, domain: str, query: str, *, images: bool) -> l
         headers={"Authorization": f"Bearer {key}"},
         json={
             "query": query, "include_domains": [domain],
-            "search_depth": "basic", "max_results": 10, "include_images": images,
+            "search_depth": "basic", "max_results": 16, "include_images": images,
             "include_answer": False, "include_raw_content": False,
         },
         timeout=5.0 if images else 8.0,
