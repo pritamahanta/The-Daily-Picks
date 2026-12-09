@@ -34,36 +34,15 @@ PREPARE_STORE_REMOVAL_TOOL = {
     "name": "prepare_store_removal",
     "description": (
         "Look up every store the user explicitly wants to remove from My Stores and prepare one confirmation. "
-        "Pass every store name or website in their latest message. This tool does not remove anything."
+        "Use the store names or websites the user referred to. This tool does not remove anything."
     ),
     "parameters": StoreRemovalArgs.model_json_schema(),
     "strict": True,
 }
 
-REMOVE_PREFIX = re.compile(
-    r"^(?:(?:can|could|would|will) you\s+|i (?:want|would like) to\s+)?(?:please\s+)?(?:remove|delete|unsave|drop)\s+",
-    re.I,
-)
-STORE_SOURCE = re.compile(r"\s+(?:from|off)\s+(?:(?:my|the|saved|favorite|preferred)\s+)*(?:stores?|brands?)\b", re.I)
-OTHER_SOURCE = re.compile(r"\s+(?:from|off|in|on|to)\s+", re.I)
 REGION_SUFFIX = re.compile(r"\s+india$", re.I)
 SMALL_WORDS = re.compile(r"\w+", re.UNICODE)
 CLARIFY = "Which stores should I remove? Give me the names as shown in My Stores."
-
-
-def removal_target(question: str) -> str:
-    question = question.strip()
-    command = REMOVE_PREFIX.match(question)
-    if command is None:
-        return ""
-    target = question[command.end():]
-    if source := STORE_SOURCE.search(target):
-        return target[:source.start()].strip()
-    return "" if OTHER_SOURCE.search(target) else target.strip()
-
-
-def is_store_remove_request(question: str) -> bool:
-    return bool(removal_target(question))
 
 
 def store_host(value: str) -> str:
@@ -76,14 +55,6 @@ def store_host(value: str) -> str:
 
 def name_key(name: str) -> str:
     return "".join(SMALL_WORDS.findall(REGION_SUFFIX.sub("", name).casefold()))
-
-
-def mentioned(name: str, target: str) -> bool:
-    if HM_ALIAS.fullmatch(name) and HM_ALIAS.search(target):
-        return True
-    words = SMALL_WORDS.findall(REGION_SUFFIX.sub("", name))
-    pattern = r"[\W_]*".join(re.escape(word) for word in words)
-    return bool(pattern and re.search(rf"(?<!\w){pattern}(?!\w)", target, re.I))
 
 
 def matching_stores(name: str, stores: list[SavedStoreResponse]) -> list[SavedStoreResponse]:
@@ -110,15 +81,10 @@ def matching_stores(name: str, stores: list[SavedStoreResponse]) -> list[SavedSt
     ]
 
 
-def prepare_store_removal(user_id: UUID, question: str, arguments: str) -> StoreRemovalResult:
-    target = removal_target(question)
-    if not target:
-        return StoreRemovalResult(CLARIFY)
+def prepare_store_removal(user_id: UUID, arguments: str) -> StoreRemovalResult:
     try:
         names = StoreRemovalArgs.model_validate_json(arguments).store_names
     except ValidationError:
-        return StoreRemovalResult(CLARIFY)
-    if any(not mentioned(name, target) for name in names):
         return StoreRemovalResult(CLARIFY)
 
     saved = saved_stores_for_user(user_id)

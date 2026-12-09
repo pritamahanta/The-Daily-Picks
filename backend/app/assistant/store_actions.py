@@ -59,36 +59,12 @@ SELECT_STORE_TOOL = {
     "strict": True,
 }
 
-ADD_REQUEST = re.compile(
-    r"^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:add|save)\s+(?=\S)", re.I,
-)
-STORE_DESTINATION = re.compile(
-    r"\b(?:to|in|into|under|as)\s+(?:(?:my|the|a|saved|preferred|favorite)\s+)*(?:stores?|brands?)\b", re.I,
-)
-STORE_NAME_PREFIX = re.compile(r"^(?:(?:a|the|this)\s+)?(?:store|brand)\s+", re.I)
-BARE_NAME = re.compile(r"[\w&'’.+\-]+(?:\s+[\w&'’.+\-]+){0,7}")
 HM_ALIAS = re.compile(r"\b(?:h\s*(?:&|and|n)\s*m|hm)(?:\s+india)?\b", re.I)
 WEBSITE = re.compile(
     r"(?<![\w@/:.-])(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}"
     r"(?::\d{1,5})?(?:[/?#][^\s<>\"']*)?(?![\w-])", re.I,
 )
 NO_MATCH = "I couldn’t identify one official site. Try again with the full brand name or include its website."
-
-
-def is_store_add_request(question: str) -> bool:
-    question = question.strip()
-    command = ADD_REQUEST.match(question)
-    if command is None:
-        return False
-    target = question[command.end():]
-    if re.search(r"\b(?:to|in|into|on)\s+(?:my\s+)?(?:explore|the feed)\b", target, re.I):
-        return False
-    bare_target = re.sub(r"\s+please$", "", target.rstrip(" .?!"), flags=re.I)
-    return bool(
-        STORE_DESTINATION.search(target)
-        or STORE_NAME_PREFIX.match(target)
-        or BARE_NAME.fullmatch(bare_target)
-    )
 
 
 def store_proposal(name: str, website: str) -> StoreActionResult:
@@ -102,19 +78,9 @@ def store_proposal(name: str, website: str) -> StoreActionResult:
 def find_store(
     question: str, arguments: str, *, report: ReportProgress = ignore_progress,
 ) -> StoreActionResult | StoreLookup:
-    if not is_store_add_request(question):
-        return StoreActionResult("Ask me to add the brand to My Stores to save it.")
     try:
         name = StoreNameArgs.model_validate_json(arguments).store_name
     except ValidationError:
-        return StoreActionResult("Which brand or store would you like to add?")
-
-    hm = HM_ALIAS.fullmatch(name) and HM_ALIAS.search(question)
-    catalog = next((
-        store for store in STOREFRONTS
-        if store.mention.fullmatch(name) and store.mention.search(question)
-    ), None)
-    if not (hm or catalog or re.search(rf"(?<!\w){re.escape(name)}(?!\w)", question, re.I)):
         return StoreActionResult("Which brand or store would you like to add?")
 
     websites = {match.rstrip(".,!?;:)]}") for match in WEBSITE.findall(question)}
@@ -125,8 +91,9 @@ def find_store(
         if not website.lower().startswith(("http://", "https://")):
             website = "https://" + website
         return store_proposal(name, website)
-    if hm:
+    if HM_ALIAS.fullmatch(name):
         return store_proposal("H&M India", "https://www2.hm.com/en_in/index.html")
+    catalog = next((store for store in STOREFRONTS if store.mention.fullmatch(name)), None)
     if catalog:
         return store_proposal(catalog.name, catalog.origin)
 

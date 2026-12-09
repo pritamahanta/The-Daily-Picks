@@ -23,6 +23,7 @@ from app.purchases.routes import (
     purchases_for_user,
 )
 from app.refunds.models import Refund
+from app.stores.models import SavedStore
 from app.stores.routes import saved_stores_for_user
 
 
@@ -51,6 +52,12 @@ class ProductSearchArgs(ReadArgs):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+def count_saved_stores(user_id: UUID) -> int:
+    statement = select(func.count()).select_from(SavedStore).where(SavedStore.user_id == user_id)
+    with Session(get_engine()) as session:
+        return session.execute(statement).scalar_one()
+
+
 def read_stores(user_id: UUID, _args: BaseModel) -> dict:
     stores = saved_stores_for_user(user_id)
     return {
@@ -61,6 +68,37 @@ def read_stores(user_id: UUID, _args: BaseModel) -> dict:
         ],
         "names_truncated": len(stores) > 40,
     }
+
+
+class StoreInventoryArgs(ReadArgs):
+    scope: Literal["saved", "explore"]
+
+
+STORE_INVENTORY_TOOL = {
+    "type": "function",
+    "name": "show_store_inventory",
+    "description": (
+        "Answer using the current count and names of saved stores. Use scope 'explore' if asked "
+        "which saved stores Explore can check. For questions combining other account facts, call read_my_stores instead."
+    ),
+    "parameters": StoreInventoryArgs.model_json_schema(),
+    "strict": True,
+}
+
+
+def store_inventory_reply(snapshot: dict, scope: Literal["saved", "explore"]) -> str:
+    count = snapshot["count"]
+    if not count:
+        return "You have no saved stores in My Stores."
+    names = ", ".join(store["name"] for store in snapshot["stores"])
+    noun = "store" if count == 1 else "stores"
+    if snapshot["names_truncated"]:
+        answer = f"You have {count} saved {noun}. The {len(snapshot['stores'])} most recent are {names}."
+    else:
+        answer = f"You have {count} saved {noun} in My Stores: {names}."
+    if scope == "explore":
+        answer += " Explore checks these stores for product listings. Listings may be unavailable from some stores."
+    return answer
 
 
 def read_orders(user_id: UUID, args: OrderPageArgs) -> dict:

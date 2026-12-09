@@ -10,11 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
-from app.assistant.imported_orders import ImportedOrderLookup, answer_imported_order_question, lookup_imported_order
+from app.assistant.imported_orders import ImportedOrderLookup, lookup_imported_order
 from app.assistant.progress import STREAM_TYPE, ReportProgress, ignore_progress, stream_ask
 from app.assistant.provider import load_assistant_provider
-from app.assistant.store_actions import is_store_add_request
-from app.assistant.store_removal import is_store_remove_request
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -92,12 +90,6 @@ def ask_assistant(
 
 def run_ask(payload: OrderQuestion, user_id: UUID, report: ReportProgress = ignore_progress) -> OrderAnswer:
     report("Reading your request…")
-    store_add = is_store_add_request(payload.question)
-    if not (store_add or is_store_remove_request(payload.question)):
-        local_answer = answer_imported_order_question(user_id, payload.question)
-        if local_answer is not None:
-            return local_answer
-
     configuration = load_assistant_provider()
     if configuration is None:
         logger.warning("Order assistant has an invalid ASSISTANT_PROVIDER setting")
@@ -145,10 +137,7 @@ def run_ask(payload: OrderQuestion, user_id: UUID, report: ReportProgress = igno
     except AssistantRunError as error:
         logger.warning("Order assistant lookup stopped reason=%s", error)
         raise HTTPException(
-            status_code=502, detail=(
-                "Couldn’t add that store. Try including the store name and website."
-                if store_add else "The assistant could not complete this lookup. Try a specific order number."
-            ),
+            status_code=502, detail="The Shopping Agent couldn’t complete your request. Try again.",
         ) from None
 
     return answer

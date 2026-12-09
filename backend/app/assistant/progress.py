@@ -14,6 +14,8 @@ STREAM_TYPE = "application/x-ndjson"
 ReportProgress = Callable[[str], None]
 
 TOOL_PROGRESS = {
+    "show_store_inventory": "Checking your saved stores…",
+    "look_up_imported_order": "Checking your saved order updates…",
     "read_my_stores": "Checking your saved stores…",
     "prepare_store_removal": "Matching the stores you want to remove…",
     "list_orders": "Checking your orders…",
