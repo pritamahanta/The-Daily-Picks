@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.assistant.brand_search import BrandCandidate, search_brand
 from app.assistant.progress import ReportProgress, ignore_progress
-from app.stores.catalogs import STOREFRONTS
+from app.stores.catalogs import STOREFRONTS, catalog_for_url
 from app.stores.routes import SaveStoreRequest
 
 
@@ -17,7 +17,7 @@ class StoreNameArgs(BaseModel):
 
 class StoreMatchArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    candidate_id: Annotated[int, Field(strict=True, ge=0, le=10)]
+    candidate_id: Annotated[int, Field(strict=True, ge=1, le=10)]
 
 
 @dataclass(frozen=True)
@@ -30,10 +30,13 @@ class StoreActionResult:
 class StoreLookup:
     name: str
     candidates: tuple[BrandCandidate, ...]
+    web_search_available: bool
 
     def tool_output(self) -> dict:
         return {
             "requested_brand": self.name,
+            "known_brands_for_clarification": [store.name for store in STOREFRONTS] + ["H&M India"],
+            "web_search_available": self.web_search_available,
             "candidates": [
                 {"candidate_id": index, **asdict(candidate)}
                 for index, candidate in enumerate(self.candidates, start=1)
@@ -52,8 +55,8 @@ SELECT_STORE_TOOL = {
     "type": "function",
     "name": "select_store_website",
     "description": (
-        "Select an official storefront using its returned candidate_id. Compare the title, domain, and search snippet. "
-        "Use zero if the brand identity or official website is unclear, or multiple brands could match."
+        "Propose adding an official storefront only if it clearly matches the exact brand the user requested. "
+        "Use a returned candidate_id. For similar brand names or ambiguous results, ask the user which brand they meant."
     ),
     "parameters": StoreMatchArgs.model_json_schema(),
     "strict": True,
@@ -98,11 +101,13 @@ def find_store(
         return store_proposal(catalog.name, catalog.origin)
 
     result = search_brand(name, report=report)
-    if not result.available:
-        return StoreActionResult("Brand lookup is unavailable right now. Try again or share the website.")
-    if not result.candidates:
-        return StoreActionResult(NO_MATCH)
-    return StoreLookup(name, result.candidates)
+    # Known stores with other names can be offered for clarification. They
+    # become selectable when the user picks one and we resolve that name.
+    candidates = tuple(
+        candidate for candidate in result.candidates
+        if catalog_for_url(candidate.storefront_url) is None
+    )
+    return StoreLookup(name, candidates, web_search_available=result.available)
 
 
 def select_store(lookup: StoreLookup | None, arguments: str) -> StoreActionResult:
