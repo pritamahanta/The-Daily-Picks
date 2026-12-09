@@ -7,8 +7,7 @@ import HomeHero from '../home/HomeHero.jsx'
 import PreferencesPanel from '../preferences/PreferencesPanel.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
-import ReceiptInbox from '../receipts/ReceiptInbox.jsx'
-import ReceiptReviewSummary from '../receipts/ReceiptReviewSummary.jsx'
+import GmailConnectionControls from '../gmail/GmailConnectionControls.jsx'
 import StoresPanel from '../stores/StoresPanel.jsx'
 import ShoppingHeader from './ShoppingHeader.jsx'
 import useShoppingLocation from './useShoppingLocation.js'
@@ -23,7 +22,6 @@ const primaryPages = [
 
 const pages = [
   ...primaryPages,
-  { href: '#/receipts', label: 'Receipt inbox', parent: '#/orders' },
   { href: '#/stores', label: 'My Stores', parent: '#/explore' },
   { href: '#/preferences', label: 'Preferences', parent: '#/explore' },
   { href: '#/saved', label: 'Saved items', parent: '#/explore' },
@@ -37,6 +35,7 @@ const homeLinks = [
 
 function resolvePath(path, view) {
   if (path === '#/purchases') return view === 'active' ? '#/orders' : '#/history'
+  if (path === '#/receipts') return '#/orders'
   if (path === '#/overview') return '#/history'
   if (path === '#/collections') return '#/saved'
   return path
@@ -49,13 +48,10 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   const home = page.href === '#/'
   const orders = page.href === '#/orders'
   const history = page.href === '#/history'
-  const showAll = path === '#/purchases' || view === 'all'
-  const historyLink = 'pb-2 aria-[current=page]:border-b-2 aria-[current=page]:font-medium'
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
-  const [receiptVersion, setReceiptVersion] = useState(0)
+  const [emailSettingsOpen, setEmailSettingsOpen] = useState(false)
   const { accessToken } = session
-  const receiptRefreshKey = `${purchaseVersion}:${receiptVersion}`
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -96,45 +92,32 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
             <h1 ref={heading} tabIndex={-1} id="page-heading" className="font-serif text-5xl leading-none tracking-[-0.055em] sm:text-7xl">
               {page.label}
             </h1>
-            {orders && (
-              <a href="#/receipts" className="text-sm font-medium underline underline-offset-4">Receipt inbox</a>
-            )}
           </div>
           {orders && (
-            <div className="grid gap-7">
-              <PurchasesPanel accessToken={accessToken} view="active" refreshKey={purchaseVersion} onPurchaseChanged={purchaseChanged} />
-              <ReceiptReviewSummary accessToken={accessToken} refreshKey={receiptRefreshKey} />
-            </div>
+            <PurchasesPanel accessToken={accessToken} view="active" refreshKey={purchaseVersion} onPurchaseChanged={purchaseChanged} />
           )}
           {history && (
             <div className="grid gap-7">
               <MonthlySpending accessToken={accessToken} refreshKey={purchaseVersion} />
-              <div>
-                <nav aria-label="History views" className="mb-5 flex flex-wrap gap-x-5 gap-y-2 border-b border-stone-300 text-sm">
-                  <a href="#/history" aria-current={showAll ? undefined : 'page'} className={historyLink}>Completed</a>
-                  <a href="#/history?view=all" aria-current={showAll ? 'page' : undefined} className={historyLink}>All purchases</a>
-                </nav>
-                <PurchasesPanel
-                  accessToken={accessToken}
-                  view={showAll ? 'all' : 'completed'}
-                  refreshKey={purchaseVersion}
-                  onPurchaseChanged={purchaseChanged}
-                />
-              </div>
+              <PurchasesPanel accessToken={accessToken} view="completed" refreshKey={purchaseVersion} onPurchaseChanged={purchaseChanged} />
             </div>
-          )}
-          {page.href === '#/receipts' && (
-            <ReceiptInbox
-              accessToken={accessToken}
-              refreshKey={receiptRefreshKey}
-                pendingOnly={query.get('view') === 'pending'}
-              onPurchaseImported={purchaseChanged}
-              onInboxChanged={() => setReceiptVersion((version) => version + 1)}
-            />
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
-          {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
+          {page.href === '#/preferences' && (
+            <>
+              <PreferencesPanel accessToken={accessToken} />
+              <details className="mt-6 border-t border-stone-300 pt-4"
+                onToggle={(event) => setEmailSettingsOpen(event.currentTarget.open)}>
+                <summary className="w-fit cursor-pointer text-sm font-medium">Email order updates</summary>
+                {emailSettingsOpen && (
+                  <div className="mt-3">
+                    <GmailConnectionControls accessToken={accessToken} purpose="receipts" />
+                  </div>
+                )}
+              </details>
+            </>
+          )}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}

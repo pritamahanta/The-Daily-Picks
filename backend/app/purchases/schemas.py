@@ -67,7 +67,9 @@ class PurchaseResponse(BaseModel):
 class ActivePurchaseResponse(PurchaseResponse):
     pending_shipments: int
     shipped_shipments: int
+    delivered_shipments: int
     earliest_expected_delivery_on: date | None
+    expected_completion_on: date | None
     pending_refunds: int
 
 

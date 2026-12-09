@@ -34,14 +34,21 @@ def has_active_updates():
     )
 
 
-def is_completed():
-    delivered = select(Shipment.id).where(
+def has_delivery():
+    return select(Shipment.id).where(
         Shipment.purchase_id == Purchase.id, Shipment.status == "delivered",
     ).exists()
+
+
+def is_fully_refunded():
     refunded = select(func.sum(Refund.amount_minor)).where(
         Refund.purchase_id == Purchase.id, Refund.status == "confirmed",
     ).scalar_subquery()
-    return ~has_active_updates() & or_(delivered, refunded >= Purchase.total_minor)
+    return func.coalesce(refunded, 0) >= func.greatest(Purchase.total_minor, 1)
+
+
+def is_completed():
+    return has_delivery() & ~has_active_updates() & ~is_fully_refunded()
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -95,7 +102,7 @@ def list_active_purchases(
         select(Purchase.id)
         .where(
             Purchase.user_id == current_user.id,
-            has_active_updates(),
+            or_(has_active_updates(), ~has_delivery() & ~is_fully_refunded()),
         )
         .order_by(*_RECENT_FIRST)
         .limit(limit)
@@ -107,10 +114,12 @@ def list_active_purchases(
             Shipment.purchase_id,
             func.count().filter(Shipment.status == "pending").label("pending"),
             func.count().filter(Shipment.status == "shipped").label("shipped"),
-            func.min(Shipment.expected_delivery_on).label("earliest_delivery"),
+            func.count().filter(Shipment.status == "delivered").label("delivered"),
+            func.min(Shipment.expected_delivery_on).filter(_OPEN_SHIPMENT).label("earliest_delivery"),
+            func.max(Shipment.expected_delivery_on).filter(_OPEN_SHIPMENT).label("latest_delivery"),
+            func.count().filter(_OPEN_SHIPMENT, Shipment.expected_delivery_on.is_(None)).label("missing_dates"),
         )
         .join(page, page.c.id == Shipment.purchase_id)
-        .where(_OPEN_SHIPMENT)
         .group_by(Shipment.purchase_id)
         .subquery()
     )
@@ -126,7 +135,10 @@ def list_active_purchases(
             Purchase,
             func.coalesce(shipments.c.pending, 0),
             func.coalesce(shipments.c.shipped, 0),
+            func.coalesce(shipments.c.delivered, 0),
             shipments.c.earliest_delivery,
+            shipments.c.latest_delivery,
+            func.coalesce(shipments.c.missing_dates, 0),
             func.coalesce(refunds.c.pending, 0),
         )
         .join(page, page.c.id == Purchase.id)
@@ -141,10 +153,12 @@ def list_active_purchases(
                 **PurchaseResponse.model_validate(purchase).model_dump(),
                 pending_shipments=pending,
                 shipped_shipments=shipped,
+                delivered_shipments=delivered,
                 earliest_expected_delivery_on=eta,
+                expected_completion_on=latest if not missing_dates and not refund_count else None,
                 pending_refunds=refund_count,
             )
-            for purchase, pending, shipped, eta, refund_count in session.execute(statement)
+            for purchase, pending, shipped, delivered, eta, latest, missing_dates, refund_count in session.execute(statement)
         ]
     response.headers["Cache-Control"] = "no-store"
     return purchases
@@ -155,6 +169,7 @@ def get_monthly_spending(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
     month: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+    completed_only: bool = False,
 ) -> MonthlySpendingResponse:
     try:
         first_day = date.fromisoformat(f"{month}-01")
@@ -168,8 +183,10 @@ def get_monthly_spending(
             Purchase.user_id == current_user.id,
             Purchase.purchased_on.between(first_day, last_day),
         )
-        .cte("month_purchases")
     )
+    if completed_only:
+        month_purchases = month_purchases.where(is_completed())
+    month_purchases = month_purchases.cte("month_purchases")
     # Reduce refunds to one row per purchase before summing purchase totals.
     refunds_by_purchase = (
         select(Refund.purchase_id, func.sum(Refund.amount_minor).label("refunded_minor"))

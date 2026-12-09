@@ -22,7 +22,7 @@ export function createPurchase(accessToken, purchase) {
 }
 
 export function getMonthlySpending(accessToken, month, signal) {
-  const query = new URLSearchParams({ month })
+  const query = new URLSearchParams({ month, completed_only: 'true' })
   return fetch(`${apiOrigin}/api/purchases/spending?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal,

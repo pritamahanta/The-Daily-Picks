@@ -144,11 +144,10 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
         <button type="button" onClick={checkConnection} className="underline underline-offset-4">Check connection</button>
       )}
       {receiptAccess && allowed && (
-        <p className="wrap-anywhere text-stone-700">Receipt access granted for {connection.email}.</p>
+        <p className="wrap-anywhere text-stone-700">Gmail access granted for {connection.email}.</p>
       )}
       {receiptAccess && allowed && connection.configured && typeof connection.receipt_sync_enabled === 'boolean' && (
         <div className="space-y-2 border-t border-stone-300 pt-3">
-          <p className="text-stone-700">Background receipts appear here for review when the sync job runs.</p>
           <button
             type="button"
             onClick={() => toggleSync()}
@@ -156,7 +155,7 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
             aria-pressed={connection.receipt_sync_enabled}
             className="underline underline-offset-4 disabled:opacity-60"
           >
-            Automatic receipt sync
+            Automatic email sync
           </button>
           <span className="ml-2 text-stone-700" role="status">
             {action === 'receipt-sync' ? 'Saving…' : connection.receipt_sync_enabled ? 'On' : 'Off'}

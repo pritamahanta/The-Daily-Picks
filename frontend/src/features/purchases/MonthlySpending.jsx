@@ -47,7 +47,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
   return (
     <section className="min-w-0 border border-stone-300 bg-[#eee7db] p-5 sm:p-6" aria-labelledby="spending-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="spending-heading" className="font-serif text-2xl tracking-tight">Monthly spending</h2>
+        <h2 id="spending-heading" className="font-serif text-2xl tracking-tight">Monthly spending on completed orders</h2>
         <input
           aria-label="Spending month"
           type="month"
@@ -72,7 +72,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
         </div>
       )}
       {selectedResult?.totals?.length === 0 && (
-        <p className="mt-3 text-sm text-stone-700">No purchases this month.</p>
+        <p className="mt-3 text-sm text-stone-700">No completed orders placed this month.</p>
       )}
       {selectedResult?.totals?.length > 0 && (
         <ul className="mt-3 divide-y divide-stone-300">

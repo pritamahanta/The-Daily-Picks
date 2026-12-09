@@ -9,21 +9,29 @@ import { listPurchases } from './purchasesApi.js'
 const PAGE_SIZE = 10
 
 function OrderStatus({ purchase }) {
-  const { pending_shipments, shipped_shipments, pending_refunds, earliest_expected_delivery_on: expected } = purchase
+  const { pending_shipments, shipped_shipments, delivered_shipments, pending_refunds,
+    expected_completion_on: completion, earliest_expected_delivery_on: nextDelivery } = purchase
+  const expected = completion ?? nextDelivery
   const summaries = [
     pending_shipments > 0 && `${pending_shipments} awaiting shipment`,
-    shipped_shipments > 0 && `${shipped_shipments} shipped`,
+    shipped_shipments > 0 && `${shipped_shipments} in transit`,
+    delivered_shipments > 0 && `${delivered_shipments} delivered`,
     pending_refunds > 0 && `${pending_refunds} pending ${pending_refunds === 1 ? 'refund' : 'refunds'}`,
   ].filter(Boolean)
   const overdue = expected && new Date(`${expected}T00:00:00`).getTime() < new Date().setHours(0, 0, 0, 0)
 
   return (
     <div className="mt-2 text-sm">
-      <p className="font-medium">{summaries.join(' · ')}</p>
-      {expected && (
+      <p className="font-medium">{summaries.join(' · ') || 'Order recorded · Awaiting a shipment update'}</p>
+      {expected ? (
         <p className={overdue ? 'mt-1 text-red-800' : 'mt-1 text-stone-700'}>
-          {overdue ? 'Overdue · Expected ' : 'Earliest expected delivery '}
+          {overdue && 'Overdue · '}
+          {completion ? 'Expected completion ' : 'Next expected delivery '}
           <time dateTime={expected}>{formatDate(expected)}</time>
+        </p>
+      ) : (
+        <p className="mt-1 text-stone-700">
+          {pending_refunds ? 'Refund completion date unavailable' : 'Expected delivery date unavailable'}
         </p>
       )}
     </div>
@@ -59,7 +67,9 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged,
           </ul>
         </details>
       )}
-      <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} onOrderChanged={onOrderChanged} />
+      {showStatus && (
+        <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} onOrderChanged={onOrderChanged} />
+      )}
       <PurchaseRefunds
         purchaseId={purchase.id}
         accessToken={accessToken}
@@ -141,7 +151,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
   }
 
   let emptyMessage = offset === 0 ? 'No purchases yet.' : 'No purchases on this page.'
-  if (activeOnly) emptyMessage = 'No shipments or refunds in progress.'
+  if (activeOnly) emptyMessage = 'No ongoing orders.'
   if (view === 'completed') emptyMessage = 'No completed orders recorded yet.'
 
   return (
@@ -150,7 +160,7 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
         <h2 id="purchases-heading" className="text-lg font-medium">
           {activeOnly ? 'In progress' : showAll ? 'All purchases' : 'Completed orders'}
         </h2>
-        {showAll && !formOpen && (
+        {activeOnly && !formOpen && (
           <button
             type="button"
             onClick={() => {
@@ -159,11 +169,10 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
             }}
             className="text-sm font-medium underline underline-offset-4"
           >
-            Add purchase
+            Add order
           </button>
         )}
       </div>
-      {activeOnly && <p className="mt-2 text-sm text-stone-700">Orders with a shipment in progress or a pending refund.</p>}
       {formOpen && (
         <PurchaseForm
           accessToken={accessToken}
