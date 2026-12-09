@@ -59,6 +59,21 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
     window.scrollTo(0, 0)
   }, [page])
 
+  useEffect(() => {
+    if (!orders && !history) return
+    function refreshVisibleOrders() {
+      if (document.visibilityState === 'visible') {
+        setPurchaseVersion((version) => version + 1)
+      }
+    }
+    const timer = window.setInterval(refreshVisibleOrders, 20_000)
+    document.addEventListener('visibilitychange', refreshVisibleOrders)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisibleOrders)
+    }
+  }, [orders, history])
+
   function purchaseChanged() {
     setPurchaseVersion((version) => version + 1)
   }

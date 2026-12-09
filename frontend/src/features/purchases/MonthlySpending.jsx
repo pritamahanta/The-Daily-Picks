@@ -13,7 +13,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
   const [result, setResult] = useState(null)
 
   const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && !month.startsWith('0000')
-  const requestKey = `${month}:${refreshKey}:${retryCount}`
+  const requestKey = `${month}:${retryCount}`
   const selectedResult = result?.requestKey === requestKey ? result : null
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export default function MonthlySpending({ accessToken, refreshKey }) {
 
     load()
     return () => controller.abort()
-  }, [accessToken, month, requestKey, validMonth])
+  }, [accessToken, month, requestKey, refreshKey, validMonth])
 
   return (
     <section className="min-w-0 border border-stone-300 bg-[#eee7db] p-5 sm:p-6" aria-labelledby="spending-heading">

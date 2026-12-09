@@ -36,13 +36,17 @@ def apply_shipment(session: Session, purchase: Purchase, update: OrderUpdate) ->
     if len(matches) > 1:
         return False
     if not matches:
-        if update.status != "shipped" or any(not (shipment.tracking_number or "").strip() for shipment in shipments):
+        if (update.status == "delivered" and shipments) or any(
+            not (shipment.tracking_number or "").strip() for shipment in shipments
+        ):
             return False
         session.add(Shipment(
             purchase_id=purchase.id,
-            status="shipped",
+            status=update.status,
             tracking_number=update.reference,
-            shipped_on=update.event_date,
+            shipped_on=update.event_date if update.status == "shipped" else None,
+            delivered_on=update.event_date if update.status == "delivered" else None,
+            expected_delivery_on=update.expected_delivery_on,
         ))
         return True
 
@@ -58,6 +62,11 @@ def apply_shipment(session: Session, purchase: Purchase, update: OrderUpdate) ->
     if shipment.status == "pending":
         shipment.status = "shipped"
         shipment.shipped_on = update.event_date
+        if update.expected_delivery_on is not None:
+            shipment.expected_delivery_on = update.expected_delivery_on
+        return True
+    if shipment.expected_delivery_on is None and update.expected_delivery_on is not None:
+        shipment.expected_delivery_on = update.expected_delivery_on
         return True
     return False
 

@@ -76,7 +76,7 @@ For later releases, run migrations from the version being deployed before select
 
 Render's Free web service sleeps after inactivity, so the first request can be slow. Configure live receipt forwarding separately by adding `RECEIPT_INBOUND_DOMAIN` and `POSTMARK_INBOUND_SECRET` in the service environment when the Postmark inbound domain and webhook are ready. See [Render Free service limits](https://render.com/docs/free).
 
-Run Gmail sync separately from the web service. For a beta, the worker can run from a trusted machine with the hosted database URL and the same Gmail configuration, including the same token key. Run `python -m app.gmail.sync_receipts --interval-minutes 15` from `backend/`. If you want Render to run the job, create a separately billed Docker cron job with the same configuration and override its Docker Command to `python -m app.gmail.sync_receipts` for one pass per scheduled run. See [Render cron jobs](https://render.com/docs/cronjobs).
+Run Gmail sync separately from the web service. For a beta, the worker can run from a trusted machine with the hosted database URL and the same Gmail configuration, including the same token key. Run `python -m app.gmail.sync_receipts --interval-minutes 1` from `backend/`. If you want Render to run the job, create a separately billed Docker cron job with the same configuration and override its Docker Command to `python -m app.gmail.sync_receipts` for one pass per scheduled run. See [Render cron jobs](https://render.com/docs/cronjobs).
 
 ## Search your stores
 
@@ -144,34 +144,21 @@ GMAIL_TOKEN_KEY='your-generated-Fernet-key'
 
 Generate the token encryption key with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. Keep the same key for existing Gmail connections. Use the exact deployed HTTPS callback URL for a hosted backend. The Gmail consent screen requests permission to send messages and identify the connected account. Start with test users before making the integration public. See [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server).
 
-In an email draft on **Ask**, open **Send via Gmail**, choose **Connect Gmail**, and approve the Google permission in the new tab. Once the tab says Gmail is connected, return to the draft and click **Check connection**. Confirm the **From** account, enter the support address in **To**, review the subject and body, then click **Send email**.
-
-To grant Gmail receipt access, open **Receipt inbox → Gmail receipt access** and click **Allow receipt access**. Use the same Google account if you connected Gmail for sending, then return to the app and click **Check connection**. This step grants read-only access. Gmail read-only access is a restricted scope for public release. See [Gmail API scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes).
-
-
-After granting access, click **Import recent receipts**. The app checks up to 20 messages matching common order-confirmation subjects from the last 30 days. It looks for receipt fields in the plain-text body, or in text extracted from the HTML body when plain text is unavailable. It puts a draft in the review queue when it finds an order number or total. Check unfamiliar formats and missing fields in Gmail before approving. The app stores the draft fields and a deduplication key, while the original email stays in Gmail.
-
-In **Ask**, use **Look up a Gmail-imported order** with the saved order number. If needed, enter the store name to disambiguate. This reads saved shipment updates inside the app, and can prepare an optional support email for an overdue shipment. The original receipt and lookup response stay out of AI provider requests and chat history.
+In **Connections → Gmail**, allow **Track orders from Gmail** to use order emails, or allow **Send emails from Ask** to send a draft after review. You can also use **Ask** with an imported order's saved order number.
 
 ## Run Gmail receipt sync
 
-Sync is off for existing and new connections until the user opts in. After granting receipt access, open **Receipt inbox → Gmail receipt access** and toggle **Automatic receipt sync**. Toggle it off or disconnect Gmail to opt out.
+Granting **Track orders from Gmail** starts order updates. Disconnect Gmail to stop them.
 
 From `backend/`, with the same environment settings as the API, run the sync worker in a separate terminal or service:
 
 ```sh
-python -m app.gmail.sync_receipts --interval-minutes 15
+python -m app.gmail.sync_receipts --interval-minutes 1
 ```
 
-It checks opted-in accounts immediately and waits 15 minutes after each completed pass. Keep one worker process running alongside the web service. Imported drafts appear under **To review**. In a local terminal, stop it with **Ctrl+C**. To run a single pass, omit `--interval-minutes`.
+The worker checks opted-in accounts immediately and waits one minute after each completed pass. With **Track orders from Gmail** enabled, clear, authenticated confirmations from supported stores are recorded in Orders. The worker also checks recent unprocessed drafts on startup and applies shipment and refund notices to matched orders. Orders and History refresh every 20 seconds while visible. Keep one worker process running alongside the web service. To run a single pass, omit `--interval-minutes`.
 
-In **Gmail receipt access**, click **Check connection** to see the latest background sync result and time. Click **Refresh inbox** to load drafts added by the worker.
-
-## Automatic Gmail order updates
-
-Apply migration `0021` from `backend/` with `python -m alembic upgrade head`. Restart both the web service and the Gmail sync worker with the updated code. In **Orders → Receipt inbox → Gmail receipt access**, turn on **Automatic receipt sync**, then **Automatic order updates**. Order updates start off for every account and use the existing Gmail read access.
-
-The worker checks recent notices for supported retailers and requires Gmail's sender authentication, one matching order, and a distinct tracking or refund reference. It records shipments and advances known packages to delivered. It records refunds as pending until you confirm receipt of the money. Repeat notices do not create more shipments or refunds with the same reference. Use the preview controls to review cancellations and matched notices that could not be applied.
+The worker imports confirmations only when the supported retailer's sender is authenticated and the order number and total are unambiguous. If an explicit order date is missing, it uses the confirmation's Gmail received date. It records verified delivery events and tracks reported refunds as pending until receipt of the money is confirmed. Only recorded data determines which orders appear in History.
 
 ## Preview Gmail shipment updates
 

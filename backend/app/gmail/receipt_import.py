@@ -1,5 +1,6 @@
 from base64 import b64decode
 from binascii import Error as Base64Error
+from datetime import UTC, datetime
 from email.utils import parseaddr
 from hashlib import sha256
 from html.parser import HTMLParser
@@ -9,7 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response
 import httpx2 as httpx
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,10 @@ from app.database import get_engine
 from app.gmail.models import GmailConnection
 from app.gmail.oauth import READ_SCOPE, GmailConfig, GmailOAuthError, gmail_config, refresh_access_token
 from app.gmail.routes import AuthenticatedUser
+from app.models import User
+from app.purchases.models import Purchase
+from app.purchases.schemas import CreatePurchaseRequest
+from app.purchases.service import add_purchase
 from app.receipts.extract import extract_receipt, store_adapter
 from app.receipts.models import ReceiptImport
 
@@ -37,6 +42,7 @@ class GmailImportResult(BaseModel):
     added: int
     already_present: int
     skipped: int
+    orders_recorded: int = 0
 
 
 class ReceiptHTMLText(HTMLParser):
@@ -166,7 +172,46 @@ def import_recent_receipts(current_user: AuthenticatedUser, response: Response) 
     return result
 
 
-def import_receipts_for_user(user_id: UUID, *, sync_token: UUID | None = None) -> GmailImportResult:
+def record_verified_orders(session: Session, user_id: UUID, verified: dict[str, CreatePurchaseRequest]) -> int:
+    receipts = list(session.scalars(select(ReceiptImport).where(
+        ReceiptImport.user_id == user_id,
+        ReceiptImport.provider_message_id.in_(verified),
+        ReceiptImport.status == "needs_review",
+    ).order_by(ReceiptImport.id).with_for_update()))
+    if not receipts:
+        return 0
+    # Lock the same account row as manual receipt approval, after locking receipts.
+    session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    recorded = 0
+    for receipt in receipts:
+        payload = verified[receipt.provider_message_id]
+        candidates = session.scalars(select(Purchase).where(
+            Purchase.user_id == user_id,
+            func.lower(Purchase.order_number) == payload.order_number.casefold(),
+        )).all()
+        store_key = "".join(payload.store_name.split()).casefold()
+        matches = [order for order in candidates if "".join(order.store_name.split()).casefold() == store_key]
+        if len(matches) > 1:
+            continue
+        if matches:
+            purchase = matches[0]
+            if purchase.total_minor != payload.total_minor or purchase.currency != payload.currency:
+                continue
+        else:
+            purchase = add_purchase(session, user_id, payload)
+            purchase.from_gmail = True
+            recorded += 1
+        receipt.purchase_id = purchase.id
+        receipt.status = "imported"
+    return recorded
+
+
+def import_receipts_for_user(
+    user_id: UUID, *, sync_token: UUID | None = None, order_token: UUID | None = None,
+    recheck_drafts: bool = False,
+) -> GmailImportResult:
+    from app.gmail.order_update_evidence import verified_purchase
+
     config = gmail_config()
     if config is None:
         raise HTTPException(status_code=503, detail="Gmail is not configured.")
@@ -177,6 +222,8 @@ def import_receipts_for_user(user_id: UUID, *, sync_token: UUID | None = None) -
     access_token = gmail_read_access_token(config, encrypted_token)
 
     candidates = []
+    verified = {}
+    now = datetime.now(UTC)
     skipped = 0
     try:
         with httpx.Client(headers={"Authorization": f"Bearer {access_token}"}, timeout=5.0) as client:
@@ -186,39 +233,50 @@ def import_receipts_for_user(user_id: UUID, *, sync_token: UUID | None = None) -
                 for message_id in message_ids
             }
             with Session(get_engine()) as session:
-                known = set(session.scalars(select(ReceiptImport.provider_message_id).where(
+                known = dict(session.execute(select(ReceiptImport.provider_message_id, ReceiptImport.status).where(
                     ReceiptImport.user_id == user_id,
                     ReceiptImport.provider_message_id.in_(list(keys.values())),
-                )))
+                )).all())
             for message_id, key in keys.items():
-                if key in known:
+                if key in known and not (order_token and recheck_drafts and known[key] == "needs_review"):
                     continue
                 message = client.get(f"{MESSAGES_URL}/{message_id}", params={"format": "full"})
                 if message.status_code == 404:
                     skipped += 1
                     continue
                 message.raise_for_status()
-                draft = receipt_draft(message.json())
+                data = message.json()
+                draft = receipt_draft(data)
                 if draft is None:
                     skipped += 1
                     continue
-                candidates.append(dict(draft, user_id=user_id, provider_message_id=key))
-    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                if key not in known:
+                    candidates.append(dict(draft, user_id=user_id, provider_message_id=key))
+                if order_token and (purchase := verified_purchase(data, draft["draft_data"], now=now)):
+                    verified[key] = purchase
+    except (httpx.HTTPError, KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(status_code=502, detail="Could not read recent Gmail receipts. Try again.") from None
 
     added = 0
-    if candidates:
-        statement = (
-            insert(ReceiptImport).values(candidates)
-            .on_conflict_do_nothing(index_elements=[ReceiptImport.user_id, ReceiptImport.provider_message_id])
-            .returning(ReceiptImport.id)
-        )
+    recorded = 0
+    if candidates or verified:
         with Session(get_engine()) as session, session.begin():
             current = session.get(GmailConnection, user_id, with_for_update=True)
             if current is None or current.encrypted_refresh_token != encrypted_token or not current.has_scope(READ_SCOPE):
                 raise HTTPException(status_code=409, detail="The Gmail connection changed. Start the import again.")
             if sync_token is not None and current.receipt_sync_token != sync_token:
                 raise HTTPException(status_code=409, detail="Gmail receipt sync preference changed.")
-            added = len(session.scalars(statement).all())
+            if order_token is not None and current.order_update_sync_token != order_token:
+                raise HTTPException(status_code=409, detail="Gmail order update sync preference changed.")
+            if candidates:
+                statement = (
+                    insert(ReceiptImport).values(candidates)
+                    .on_conflict_do_nothing(index_elements=[ReceiptImport.user_id, ReceiptImport.provider_message_id])
+                    .returning(ReceiptImport.id)
+                )
+                added = len(session.scalars(statement).all())
+            if verified:
+                recorded = record_verified_orders(session, user_id, verified)
 
-    return GmailImportResult(added=added, already_present=len(known) + len(candidates) - added, skipped=skipped)
+    return GmailImportResult(added=added, already_present=len(known) + len(candidates) - added,
+                            skipped=skipped, orders_recorded=recorded)
