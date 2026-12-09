@@ -3,6 +3,7 @@ import ExploreResults from './ExploreResults.jsx'
 
 export default function ExplorePage({ headingRef, query, accessToken }) {
   const term = query.get('q')?.trim().slice(0, 120)
+  const destination = term ? '#/explore?' + new URLSearchParams({ q: term }) : '#/explore'
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -32,7 +33,8 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
       ) : (
         <div className="rounded-md bg-[#eee8de] px-5 py-6 text-sm">
           <p>Sign in to discover products from your saved stores.</p>
-          <a href="#/sign-in" className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
+          <a href={'#/sign-in?' + new URLSearchParams({ next: destination })}
+            className="mt-2 inline-flex min-h-9 items-center underline underline-offset-4">
             Sign in to Explore
           </a>
         </div>

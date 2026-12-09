@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchCurrentUser, submitCredentials } from './authApi.js'
+import { submitCredentials } from './authApi.js'
 
 export default function AccountForm({ initialError, onSignIn }) {
   const [submitting, setSubmitting] = useState(false)
@@ -46,9 +46,11 @@ export default function AccountForm({ initialError, onSignIn }) {
       }
 
       const { access_token, expires_in } = data
+      if (typeof access_token !== 'string' || !access_token || !Number.isFinite(expires_in) || expires_in <= 0) {
+        throw new Error('Invalid sign-in response')
+      }
       const expiresAt = Date.now() + expires_in * 1000
-      const user = await fetchCurrentUser(access_token)
-      onSignIn({ user, expiresAt, accessToken: access_token })
+      onSignIn({ expiresAt, accessToken: access_token })
     } catch {
       setError(creatingAccount
         ? 'Account creation is unavailable right now. Try again.'

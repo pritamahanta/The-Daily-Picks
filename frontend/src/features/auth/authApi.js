@@ -7,12 +7,3 @@ export function submitCredentials(endpoint, credentials) {
     body: JSON.stringify(credentials),
   })
 }
-
-export async function fetchCurrentUser(accessToken) {
-  const response = await fetch(`${apiOrigin}/api/auth/me`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  if (!response.ok) throw new Error('Could not load account')
-
-  return response.json()
-}

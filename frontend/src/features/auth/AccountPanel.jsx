@@ -47,7 +47,11 @@ export default function AccountPanel() {
   }, [path, session])
 
   function signIn(nextSession) {
-    if (path === '#/sign-in') window.location.replace('#/')
+    if (path === '#/sign-in') {
+      const next = query.get('next')
+      const destination = next === '#/explore' || next?.startsWith('#/explore?') ? next : '#/explore'
+      window.location.replace(destination)
+    }
     setSession(nextSession)
   }
 

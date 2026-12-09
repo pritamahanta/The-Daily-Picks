@@ -90,7 +90,7 @@ function ProductGallery({ images, title, groups, preferredGroup }) {
         </div>
       )}
       <div key={group} role="region" aria-label="Product photos" tabIndex={visible.length ? 0 : undefined}
-        className="max-h-[54svh] space-y-1 overflow-x-hidden overflow-y-auto bg-[#ece6dc] sm:max-h-[min(82svh,52rem)]">
+        className="max-h-[54svh] space-y-1 overflow-x-hidden overflow-y-auto bg-[#ece6dc] sm:max-h-none sm:overflow-visible">
         {visible.map((url, index) => (
           <ZoomablePhoto key={url} url={url} alt={title + ', photo ' + (index + 1)} eager={index === 0} />
         ))}
@@ -236,9 +236,9 @@ export default function ExploreProductDetails({ product, accessToken }) {
 
   return (
     <div className="relative grid min-w-0 sm:grid-cols-[1.3fr_1fr]">
-      <form method="dialog" className="absolute right-3 top-3 z-10">
+      <form method="dialog" className="sticky top-0 z-10 col-span-full h-0">
         <button type="submit" autoFocus
-          className="min-h-10 rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium hover:bg-[#eee7db]">Close</button>
+          className="absolute right-3 top-3 min-h-10 rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium hover:bg-[#eee7db]">Close</button>
       </form>
       <ProductGallery key={galleryKey} images={galleryImages} title={name} groups={groups}
         preferredGroup={active?.photo_group} />

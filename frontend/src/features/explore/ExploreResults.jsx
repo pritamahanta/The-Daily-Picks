@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import ExploreProductDetails from './ExploreProductDetails.jsx'
 
@@ -15,8 +15,33 @@ const scopeMessages = {
   retailer_not_saved: 'Add that retailer to My Stores to search its catalog.',
 }
 
-const feedRatios = [0.78, 1, 0.68, 0.87, 0.74, 0.96]
+const feedRatios = [0.76, 1.13, 0.63, 0.87, 0.71, 0.97, 0.67, 0.81, 1.03, 0.73, 0.91]
 const feedColumns = 'columns-2 gap-3 sm:columns-3 lg:columns-4 xl:columns-5 2xl:columns-6 md:gap-4'
+
+function ProductGrid({ children, label }) {
+  const grid = useRef(null)
+
+  useLayoutEffect(() => {
+    const cards = Array.from(grid.current.children)
+    function resizeCards() {
+      const heights = cards.map((card) => card.firstElementChild.getBoundingClientRect().height)
+      cards.forEach((card, index) => {
+        card.style.gridRowEnd = `span ${Math.max(1, Math.ceil((heights[index] + 16) / 4))}`
+      })
+    }
+    resizeCards()
+    const observer = new ResizeObserver(resizeCards)
+    cards.forEach((card) => observer.observe(card.firstElementChild))
+    return () => observer.disconnect()
+  }, [children])
+
+  return (
+    <ul ref={grid} aria-label={label}
+      className="grid auto-rows-[4px] grid-cols-2 items-start gap-x-2.5 sm:grid-cols-3 md:gap-x-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+      {children}
+    </ul>
+  )
+}
 
 export default function ExploreResults({ term, accessToken }) {
   const [category, setCategory] = useState('')
@@ -30,27 +55,42 @@ export default function ExploreResults({ term, accessToken }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let retryTimer
     const request = { headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal }
     if (term) {
       request.method = 'POST'
       request.headers['Content-Type'] = 'application/json'
       request.body = JSON.stringify({ q: term })
     }
-    fetch(`${apiOrigin}/api/explore/${term ? 'search/ai' : 'feed'}`, request)
-      .then((response) => {
+    async function load({ canRetry }) {
+      let response
+      try {
+        response = await fetch(`${apiOrigin}/api/explore/${term ? 'search/ai' : 'feed'}`, request)
         if (!response.ok) throw new Error('Saved-store search failed')
-        return response.json()
-      })
-      .then((data) => {
+        const data = await response.json()
         if (![data.products, data.searchedStores, data.unavailableStores].every(Array.isArray)) {
           throw new Error('Invalid search results')
         }
-        if (!controller.signal.aborted) setResult(data)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setResult({ error: true })
-      })
-    return () => controller.abort()
+        if (controller.signal.aborted) return
+        if (canRetry && !data.products.length && !data.searchedStores.length && data.unavailableStores.length) {
+          retryTimer = window.setTimeout(() => load({ canRetry: false }), 800)
+        } else {
+          setResult(data)
+        }
+      } catch {
+        if (controller.signal.aborted) return
+        if (canRetry && (!response || [502, 503, 504].includes(response.status))) {
+          retryTimer = window.setTimeout(() => load({ canRetry: false }), 800)
+        } else {
+          setResult({ error: true })
+        }
+      }
+    }
+    load({ canRetry: !term })
+    return () => {
+      controller.abort()
+      window.clearTimeout(retryTimer)
+    }
   }, [term, attempt, accessToken])
 
   useEffect(() => {
@@ -139,14 +179,13 @@ export default function ExploreResults({ term, accessToken }) {
         </div>
       )}
       {products.length > 0 ? (
-        <ul aria-label={isFeed ? 'Discovery picks' : 'Search results'}
-          className={isFeed ? feedColumns : 'columns-2 gap-3 md:columns-3 md:gap-5 xl:columns-4 2xl:columns-5'}>
+        <ProductGrid label={isFeed ? 'Discovery picks' : 'Search results'}>
           {products.map((product, index) => (
-            <li key={product.url} className="mb-5 break-inside-avoid md:mb-7">
+            <li key={product.url} className="min-w-0">
               <button type="button" className="group block w-full cursor-pointer rounded-sm text-left"
                 onClick={() => setSelected(product)} aria-haspopup="dialog" aria-label={product.name}>
                 <span className="block overflow-hidden rounded-xl bg-[#eae4d9]"
-                  style={{ aspectRatio: isFeed ? feedRatios[index % feedRatios.length] : product.ratio }}>
+                  style={{ aspectRatio: feedRatios[index % feedRatios.length] }}>
                   <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
                     className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
                 </span>
@@ -155,7 +194,7 @@ export default function ExploreResults({ term, accessToken }) {
               </button>
             </li>
           ))}
-        </ul>
+        </ProductGrid>
       ) : !result.error && !(isFeed && unavailable.length > 0 && searched.length === 0) && (
         <div className="rounded-md bg-[#eee8de] px-5 py-6">
           <p className="font-medium">
