@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import StoreConfirmation from './StoreConfirmation.jsx'
 import SupportEmailDraft from './SupportEmailDraft.jsx'
-import { askOrderQuestion } from './assistantApi.js'
+import { askOrderQuestion, readAskResponse } from './assistantApi.js'
 
 const errorMessages = {
   401: 'Sign in again to use Ask.',
@@ -27,6 +27,7 @@ export default function AskPanel({ accessToken }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [pendingQuestion, setPendingQuestion] = useState('')
+  const [progress, setProgress] = useState('')
   const activeRequest = useRef(null)
   const questionField = useRef(null)
   const conversationEnd = useRef(null)
@@ -51,7 +52,9 @@ export default function AskPanel({ accessToken }) {
     const controller = new AbortController()
     activeRequest.current = controller
     setLoading(true)
+    setQuestion('')
     setPendingQuestion(text)
+    setProgress('Sending your message…')
     setError('')
     const previousTurns = turns.filter((turn) => !turn.localOnly).slice(-4).map(({ question, answer }) => ({
       question,
@@ -60,11 +63,9 @@ export default function AskPanel({ accessToken }) {
     try {
       const response = await askOrderQuestion(accessToken, text, previousTurns, controller.signal)
       if (controller.signal.aborted) return
-      if (!response.ok) {
-        setError(errorMessages[response.status] ?? lookupError)
-        return
-      }
-      const result = await response.json()
+      const result = await readAskResponse(response, (message) => {
+        if (!controller.signal.aborted) setProgress(message)
+      })
       if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('Missing answer')
       if (!controller.signal.aborted) {
         setTurns((previous) => [...previous, {
@@ -75,15 +76,18 @@ export default function AskPanel({ accessToken }) {
           storeProposal: result.store_proposal,
           localOnly: result.local_only === true,
         }])
-        setQuestion('')
       }
-    } catch {
-      if (!controller.signal.aborted) setError(lookupError)
+    } catch (requestError) {
+      if (!controller.signal.aborted) {
+        setQuestion(text)
+        setError(errorMessages[requestError.status] ?? lookupError)
+      }
     } finally {
       activeRequest.current = null
       if (!controller.signal.aborted) {
         setLoading(false)
         setPendingQuestion('')
+        setProgress('')
         questionField.current?.focus({ preventScroll: true })
       }
     }
@@ -125,7 +129,10 @@ export default function AskPanel({ accessToken }) {
             {pendingQuestion && (
               <li className="grid min-w-0 gap-3">
                 <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm">{pendingQuestion}</p>
-                <p className="text-sm text-stone-700">Working on your request…</p>
+                <p className="flex items-center gap-2 text-sm text-stone-700">
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#637055] motion-safe:animate-pulse" />
+                  {progress}
+                </p>
               </li>
             )}
           </ol>
@@ -153,7 +160,7 @@ export default function AskPanel({ accessToken }) {
           }}
           readOnly={loading}
           aria-describedby="order-question-details"
-          placeholder={turns.length ? 'Ask a follow-up…' : 'Message Ask…'}
+          placeholder={turns.length || loading ? 'Ask a follow-up…' : 'Message Ask…'}
         />
         <p id="order-question-details" className="sr-only">Press Enter to send or Shift and Enter for a new line.</p>
         {error && <p role="alert" className="px-2 text-sm text-red-800">{error}</p>}

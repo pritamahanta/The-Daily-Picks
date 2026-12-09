@@ -2,14 +2,16 @@ from functools import partial
 import logging
 import re
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from openai import APIError, APIStatusError, APITimeoutError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
 from app.assistant.imported_orders import ImportedOrderLookup, answer_imported_order_question, lookup_imported_order
+from app.assistant.progress import STREAM_TYPE, ReportProgress, ignore_progress, stream_ask
 from app.assistant.provider import load_assistant_provider
 from app.assistant.store_actions import is_store_add_request
 from app.current_user import CurrentUser, get_current_user
@@ -74,16 +76,24 @@ def lookup_imported(
     return answer
 
 
-@router.post("/ask", response_model_exclude_none=True)
+@router.post("/ask", response_model=OrderAnswer, response_model_exclude_none=True)
 def ask_assistant(
     payload: OrderQuestion,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    request: Request,
     response: Response,
-) -> OrderAnswer:
+) -> OrderAnswer | Response:
+    if STREAM_TYPE in request.headers.get("accept", ""):
+        return stream_ask(lambda report: run_ask(payload, current_user.id, report))
+    response.headers["Cache-Control"] = "no-store"
+    return run_ask(payload, current_user.id)
+
+
+def run_ask(payload: OrderQuestion, user_id: UUID, report: ReportProgress = ignore_progress) -> OrderAnswer:
+    report("Reading your request…")
     store_add = is_store_add_request(payload.question)
-    local_answer = None if store_add else answer_imported_order_question(current_user.id, payload.question)
+    local_answer = None if store_add else answer_imported_order_question(user_id, payload.question)
     if local_answer is not None:
-        response.headers["Cache-Control"] = "no-store"
         return local_answer
 
     configuration = load_assistant_provider()
@@ -107,9 +117,10 @@ def ask_assistant(
             answer = run_agent(
                 client,
                 configuration.model,
-                current_user.id,
+                user_id,
                 payload.question,
                 previous_turns=[turn.model_dump() for turn in payload.previous_turns],
+                report=report,
             )
     except APIStatusError as error:
         code = error.code if isinstance(error.code, str) else ""
@@ -138,5 +149,4 @@ def ask_assistant(
             ),
         ) from None
 
-    response.headers["Cache-Control"] = "no-store"
     return answer

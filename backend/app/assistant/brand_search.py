@@ -7,6 +7,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx2 as httpx
 
+from app.assistant.progress import ReportProgress, ignore_progress
+
 logger = logging.getLogger(__name__)
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 LOCALE = re.compile(r"/(?:[a-z]{2,3}(?:[-_][a-z]{2})?)(?:/[a-z]{2})?/?$", re.I)
@@ -56,7 +58,7 @@ def candidate_from_result(result: object) -> BrandCandidate | None:
     return BrandCandidate(title.strip()[:150], source, storefront, content[:420] if isinstance(content, str) else "")
 
 
-def search_brand(name: str) -> BrandSearch:
+def search_brand(name: str, *, report: ReportProgress = ignore_progress) -> BrandSearch:
     key = os.getenv("TAVILY_API_KEY", "").strip()
     if not key:
         return BrandSearch(available=False)
@@ -71,6 +73,7 @@ def search_brand(name: str) -> BrandSearch:
         "include_answer": False,
         "include_raw_content": False,
     }
+    report("Searching the web for the store’s official site…")
     try:
         with httpx.stream(
             "POST", "https://api.tavily.com/search",

@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.assistant.brand_search import BrandCandidate, search_brand
+from app.assistant.progress import ReportProgress, ignore_progress
 from app.stores.catalogs import STOREFRONTS
 from app.stores.routes import SaveStoreRequest
 
@@ -96,7 +97,9 @@ def store_proposal(name: str, website: str) -> StoreActionResult:
     return StoreActionResult(f"Add {payload.name} to My Stores?", store_proposal=payload)
 
 
-def find_store(question: str, arguments: str) -> StoreActionResult | StoreLookup:
+def find_store(
+    question: str, arguments: str, *, report: ReportProgress = ignore_progress,
+) -> StoreActionResult | StoreLookup:
     if not is_store_add_request(question):
         return StoreActionResult("Ask me to add the brand to My Stores to save it.")
     try:
@@ -125,7 +128,7 @@ def find_store(question: str, arguments: str) -> StoreActionResult | StoreLookup
     if catalog:
         return store_proposal(catalog.name, catalog.origin)
 
-    result = search_brand(name)
+    result = search_brand(name, report=report)
     if not result.available:
         return StoreActionResult("Brand lookup is unavailable right now. Try again or share the website.")
     if not result.candidates:

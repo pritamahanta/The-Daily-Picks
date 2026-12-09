@@ -4,6 +4,7 @@ from uuid import UUID
 from openai import OpenAI
 from pydantic import BaseModel
 
+from app.assistant.progress import TOOL_PROGRESS, ReportProgress, ignore_progress
 from app.assistant.store_actions import (
     FIND_STORE_TOOL,
     SELECT_STORE_TOOL,
@@ -97,12 +98,15 @@ def answer_order_question(
     question: str,
     *,
     previous_turns: list[dict[str, str]] | None = None,
+    report: ReportProgress = ignore_progress,
 ) -> OrderAnswer:
     store_add = is_store_add_request(question)
     lookup = None
     history = [{"role": "user", "content": question_input(question, None if store_add else previous_turns)}]
 
     for step in range(MAX_TOOL_CALLS + 1):
+        if step:
+            report("Comparing store websites…" if lookup else "Preparing your reply…")
         tools = [SELECT_STORE_TOOL if lookup else FIND_STORE_TOOL] if store_add else TOOLS
         result = client.responses.create(
             model=model,
@@ -132,9 +136,11 @@ def answer_order_question(
             raise AssistantRunError("unexpected_parallel_calls")
 
         call = calls[0]
+        if progress := TOOL_PROGRESS.get(call.name):
+            report(progress)
         if store_add:
             if lookup is None and call.name == FIND_STORE_TOOL["name"]:
-                action = find_store(question, call.arguments)
+                action = find_store(question, call.arguments, report=report)
                 if isinstance(action, StoreActionResult):
                     return OrderAnswer(answer=action.answer, store_proposal=action.store_proposal)
                 lookup = action
