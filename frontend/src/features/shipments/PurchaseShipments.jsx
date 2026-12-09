@@ -4,7 +4,17 @@ import ShipmentForm from './ShipmentForm.jsx'
 import { statusLabels } from './shipmentStatus.js'
 import { listShipments } from './shipmentsApi.js'
 
-function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
+function trackingLink(value) {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+function ShipmentList({ purchaseId, accessToken, onOrderChanged, trackingPage, inline }) {
   const [shipments, setShipments] = useState(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState('')
@@ -56,8 +66,15 @@ function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
     )
   }
   if (!shipments) return <p role="status" className="mt-3 text-stone-700">Loading shipments…</p>
+  const fallback = trackingPage && !shipments.some((shipment) => trackingLink(shipment.tracking_url))
   return (
     <>
+      {fallback && (
+        <a href={trackingPage.url} target="_blank" rel="noopener noreferrer"
+          className="mt-2 inline-flex min-h-9 items-center rounded-md border border-stone-300 px-3 font-medium hover:bg-[#f4efe5]">
+          {trackingPage.label}
+        </a>
+      )}
       {shipments.length === 0 ? (
         <p className="mt-3 text-stone-700">No shipments recorded.</p>
       ) : (
@@ -87,14 +104,14 @@ function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
                   Delivered <time dateTime={shipment.delivered_on}>{formatDate(shipment.delivered_on)}</time>
                 </p>
               )}
-              {shipment.tracking_url && (
+              {trackingLink(shipment.tracking_url) && (
                 <a
-                  href={shipment.tracking_url}
+                  href={trackingLink(shipment.tracking_url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-block font-medium underline underline-offset-4"
                 >
-                  Track package
+                  {shipments.length > 1 ? `Track package ${index + 1}` : 'Track package'}
                 </a>
               )}
               {!editor && (
@@ -104,7 +121,7 @@ function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
                   className="block underline underline-offset-4"
                   aria-label={`Edit shipment ${index + 1}`}
                 >
-                  Edit
+                  {inline ? 'Edit tracking details' : 'Edit'}
                 </button>
               )}
             </li>
@@ -125,15 +142,25 @@ function ShipmentList({ purchaseId, accessToken, onOrderChanged }) {
           className="mt-3 font-medium underline underline-offset-4"
           onClick={() => setEditor({ shipment: null })}
         >
-          Add shipment
+          {inline ? 'Add tracking details' : 'Add shipment'}
         </button>
       )}
     </>
   )
 }
 
-export default function PurchaseShipments({ purchaseId, accessToken, onOrderChanged }) {
+export default function PurchaseShipments({ purchaseId, accessToken, onOrderChanged, trackingPage, inline = false }) {
   const [open, setOpen] = useState(false)
+
+  if (inline) {
+    return (
+      <section aria-label="Delivery" className="text-sm">
+        <h3 className="font-semibold">Delivery</h3>
+        <ShipmentList purchaseId={purchaseId} accessToken={accessToken} onOrderChanged={onOrderChanged}
+          trackingPage={trackingPage} inline />
+      </section>
+    )
+  }
 
   return (
     <details className="mt-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>

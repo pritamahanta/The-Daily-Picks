@@ -123,12 +123,12 @@ function RefundList({ purchaseId, accessToken, currency, onSpendingChanged, onOr
   )
 }
 
-export default function PurchaseRefunds({ purchaseId, accessToken, currency, onSpendingChanged, onOrderChanged }) {
+export default function PurchaseRefunds({ purchaseId, accessToken, currency, onSpendingChanged, onOrderChanged, summary = 'View refunds' }) {
   const [open, setOpen] = useState(false)
 
   return (
     <details className="mt-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="w-fit cursor-pointer underline underline-offset-4">View refunds</summary>
+      <summary className="w-fit cursor-pointer underline underline-offset-4">{summary}</summary>
       {open && (
         <RefundList
           purchaseId={purchaseId}

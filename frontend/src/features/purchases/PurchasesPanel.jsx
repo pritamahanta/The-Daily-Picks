@@ -1,44 +1,15 @@
 import { useEffect, useState } from 'react'
 import { formatDate } from '../../formatDate.js'
 import PurchaseRefunds from '../refunds/PurchaseRefunds.jsx'
-import PurchaseShipments from '../shipments/PurchaseShipments.jsx'
+import { listSavedProducts } from '../collections/savedProductsApi.js'
+import ActiveOrderCard, { orderPhotoKey } from './ActiveOrderCard.jsx'
 import { formatTotal } from '../../money.js'
 import PurchaseForm from './PurchaseForm.jsx'
 import { listPurchases } from './purchasesApi.js'
 
 const PAGE_SIZE = 10
 
-function OrderStatus({ purchase }) {
-  const { pending_shipments, shipped_shipments, delivered_shipments, pending_refunds,
-    expected_completion_on: completion, earliest_expected_delivery_on: nextDelivery } = purchase
-  const expected = completion ?? nextDelivery
-  const summaries = [
-    pending_shipments > 0 && `${pending_shipments} awaiting shipment`,
-    shipped_shipments > 0 && `${shipped_shipments} in transit`,
-    delivered_shipments > 0 && `${delivered_shipments} delivered`,
-    pending_refunds > 0 && `${pending_refunds} pending ${pending_refunds === 1 ? 'refund' : 'refunds'}`,
-  ].filter(Boolean)
-  const overdue = expected && new Date(`${expected}T00:00:00`).getTime() < new Date().setHours(0, 0, 0, 0)
-
-  return (
-    <div className="mt-2 text-sm">
-      <p className="font-medium">{summaries.join(' · ') || 'Order recorded · Awaiting a shipment update'}</p>
-      {expected ? (
-        <p className={overdue ? 'mt-1 text-red-800' : 'mt-1 text-stone-700'}>
-          {overdue && 'Overdue · '}
-          {completion ? 'Expected completion ' : 'Next expected delivery '}
-          <time dateTime={expected}>{formatDate(expected)}</time>
-        </p>
-      ) : (
-        <p className="mt-1 text-stone-700">
-          {pending_refunds ? 'Refund completion date unavailable' : 'Expected delivery date unavailable'}
-        </p>
-      )}
-    </div>
-  )
-}
-
-function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged, showStatus }) {
+function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -51,7 +22,6 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged,
         <time dateTime={purchase.purchased_on}>{formatDate(purchase.purchased_on)}</time>
         {purchase.order_number && <> · Order {purchase.order_number}</>}
       </p>
-      {showStatus && <OrderStatus purchase={purchase} />}
       {purchase.items.length > 0 && (
         <details className="mt-3 text-sm">
           <summary className="w-fit cursor-pointer underline underline-offset-4">
@@ -66,9 +36,6 @@ function PurchaseRow({ purchase, accessToken, onSpendingChanged, onOrderChanged,
             ))}
           </ul>
         </details>
-      )}
-      {showStatus && (
-        <PurchaseShipments purchaseId={purchase.id} accessToken={accessToken} onOrderChanged={onOrderChanged} />
       )}
       <PurchaseRefunds
         purchaseId={purchase.id}
@@ -90,6 +57,24 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [formOpen, setFormOpen] = useState(false)
   const [savedMessage, setSavedMessage] = useState('')
+  const [photos, setPhotos] = useState(() => new Map())
+
+  useEffect(() => {
+    if (!activeOnly) return
+    const controller = new AbortController()
+    listSavedProducts(accessToken, controller.signal).then((products) => {
+      const byItem = new Map()
+      for (const product of products) {
+        const key = orderPhotoKey(product.retailer, product.name)
+        if (!byItem.has(key)) byItem.set(key, product.image_url)
+        else if (byItem.get(key) !== product.image_url) byItem.set(key, null)
+      }
+      if (!controller.signal.aborted) setPhotos(byItem)
+    }).catch(() => {
+      // Orders still work when saved product photos are unavailable.
+    })
+    return () => controller.abort()
+  }, [accessToken, activeOnly])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -196,15 +181,23 @@ function PurchaseList({ accessToken, refreshKey, onPurchaseChanged, view }) {
         </p>
       )}
       {purchases?.length > 0 && (
-        <ul className="mt-3 divide-y divide-stone-300">
-          {purchases.slice(0, PAGE_SIZE).map((purchase) => (
+        <ul className={activeOnly ? "mt-3 grid gap-3" : "mt-3 divide-y divide-stone-300"}>
+          {purchases.slice(0, PAGE_SIZE).map((purchase) => activeOnly ? (
+            <ActiveOrderCard
+              key={purchase.id}
+              purchase={purchase}
+              accessToken={accessToken}
+              photos={photos}
+              onOrderChanged={reloadPurchases}
+              onSpendingChanged={onPurchaseChanged}
+            />
+          ) : (
             <PurchaseRow
               key={purchase.id}
               purchase={purchase}
               accessToken={accessToken}
               onSpendingChanged={onPurchaseChanged}
               onOrderChanged={showAll ? undefined : reloadPurchases}
-              showStatus={activeOnly}
             />
           ))}
         </ul>
