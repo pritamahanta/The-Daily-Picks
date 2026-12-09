@@ -56,7 +56,7 @@ def read_stores(user_id: UUID, _args: BaseModel) -> dict:
     return {
         "count": len(stores),
         "stores": [
-            {"name": store.name, "searchable_in_explore": store.catalog_name is not None}
+            {"name": store.name, "catalog_source": "direct" if store.catalog_name else "indexed_search"}
             for store in stores[:40]
         ],
         "names_truncated": len(stores) > 40,
@@ -176,14 +176,14 @@ def read_explore(user_id: UUID, args: ProductSearchArgs) -> dict:
 
 
 READ_ACTIONS = {
-    "read_my_stores": (ReadArgs, read_stores, "Get the exact number of saved stores, their names, and which Explore can search."),
+    "read_my_stores": (ReadArgs, read_stores, "Get saved store names and whether Explore uses a direct catalog or an indexed web lookup."),
     "list_orders": (OrderPageArgs, read_orders, "Read ongoing Orders or completed History, including total count. Start at offset 0."),
     "read_monthly_spending": (SpendingArgs, read_spending, "Read History spending by currency after confirmed refunds. Use current or YYYY-MM."),
     "read_order_refunds": (RefundArgs, read_refunds, "Check refunds for a purchase ID from search_purchases or list_orders."),
     "read_saved_items": (ReadArgs, read_saved_items, "Count saved products and list the 10 most recently saved items with prices."),
     "read_shopping_preferences": (ReadArgs, read_preferences, "Get the signed-in user's saved fits, styles, colors and budget."),
     "read_connections": (ReadArgs, read_connections, "Read Gmail connection, order sync and access status."),
-    "search_explore": (ProductSearchArgs, read_explore, "Search live products in the user's supported saved stores. Include item, store or budget terms as relevant."),
+    "search_explore": (ProductSearchArgs, read_explore, "Search live products and indexed product pages from the user's saved stores. Include item, store or budget terms as relevant."),
 }
 
 APP_READ_TOOLS = [

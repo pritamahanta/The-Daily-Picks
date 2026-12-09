@@ -23,7 +23,7 @@ function plainAnswer(text) {
   return text.replace(/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g, (_, bold, code) => bold ?? code)
 }
 
-export default function AskPanel({ accessToken, open, onClose, closeButton }) {
+export default function AskPanel({ accessToken, open, onClose, closeButton, onExploreUpdate }) {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState([])
   const [error, setError] = useState('')
@@ -76,6 +76,7 @@ export default function AskPanel({ accessToken, open, onClose, closeButton }) {
       })
       if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('Missing answer')
       if (!controller.signal.aborted) {
+        if (result.explore_update) onExploreUpdate?.(result.explore_update)
         setTurns((previous) => [...previous, {
           question: text,
           answer: plainAnswer(result.answer.trim()),

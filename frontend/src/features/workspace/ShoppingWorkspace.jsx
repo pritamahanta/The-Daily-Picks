@@ -53,6 +53,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   const askOpener = useRef(null)
   const [askOpen, setAskOpen] = useState(path === '#/ask')
   const [purchaseVersion, setPurchaseVersion] = useState(0)
+  const [exploreUpdate, setExploreUpdate] = useState(null)
   const { accessToken } = session
 
   useEffect(() => {
@@ -82,6 +83,11 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   function toggleAsk(event) {
     askOpener.current = event.currentTarget
     setAskOpen((open) => !open)
+  }
+
+  function updateExplore(products) {
+    setExploreUpdate(products)
+    if (window.location.hash !== '#/explore') window.location.hash = '#/explore'
   }
 
   function purchaseChanged() {
@@ -117,7 +123,8 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           </nav>
         </main>
       ) : page.href === '#/explore' ? (
-        <ExplorePage headingRef={heading} query={query} accessToken={accessToken} openFilters={path === '#/preferences'} />
+        <ExplorePage headingRef={heading} query={query} accessToken={accessToken} openFilters={path === '#/preferences'}
+          exploreUpdate={exploreUpdate} onExploreUpdateApplied={() => setExploreUpdate(null)} />
       ) : (
         <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="page-heading">
           {page.href === '#/connections/gmail' && (
@@ -155,7 +162,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
         </svg>
         {assistantName}
       </button>
-      <AskWorkspace accessToken={accessToken} open={askOpen} onClose={() => setAskOpen(false)} trigger={askTrigger} opener={askOpener} />
+      <AskWorkspace accessToken={accessToken} open={askOpen} onClose={() => setAskOpen(false)} trigger={askTrigger} opener={askOpener} onExploreUpdate={updateExplore} />
     </>
   )
 }

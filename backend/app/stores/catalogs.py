@@ -46,7 +46,7 @@ STOREFRONTS = (
         discovery_terms=("kurta", "sherwani", "nehru jacket", "kurta set", "ethnic shirt", "dhoti"),
     ),
     Storefront(
-        "Freeze Studios", "https://shopfreezestudios.com", re.compile(r"\bfreeze\s+studios\b", re.I),
+        "Freeze Studios", "https://shopfreezestudios.com", re.compile(r"\bfreeze\s+studios?\b", re.I),
         discovery_terms=("tee", "hoodie", "sweater", "shirt", "jacket", "shorts"),
     ),
 )

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import AskPanel from './AskPanel.jsx'
 
-export default function AskWorkspace({ accessToken, open, onClose, trigger, opener }) {
+export default function AskWorkspace({ accessToken, open, onClose, trigger, opener, onExploreUpdate }) {
   const closeButton = useRef(null)
 
   useEffect(() => {
@@ -25,7 +25,7 @@ export default function AskWorkspace({ accessToken, open, onClose, trigger, open
       onClick={(event) => {
         if (event.target.closest?.('a[href^="#/"]')) onClose()
       }}>
-      <AskPanel accessToken={accessToken} open={open} onClose={dismiss} closeButton={closeButton} />
+      <AskPanel accessToken={accessToken} open={open} onClose={dismiss} closeButton={closeButton} onExploreUpdate={onExploreUpdate} />
     </section>
   )
 }

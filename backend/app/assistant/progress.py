@@ -24,6 +24,7 @@ TOOL_PROGRESS = {
     "read_saved_items": "Checking your saved items…",
     "read_shopping_preferences": "Checking your shopping preferences…",
     "read_connections": "Checking your Gmail connection…",
+    "open_store_in_explore": "Looking up products from that store…",
     "search_explore": "Searching products in your saved stores…",
     "draft_delivery_email": "Drafting a delivery email…",
     "draft_refund_email": "Drafting a refund email…",

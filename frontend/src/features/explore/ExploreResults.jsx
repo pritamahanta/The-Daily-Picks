@@ -94,12 +94,13 @@ function ProductTile({ product, index, image, onImageError, onSelect }) {
   )
 }
 
-export default function ExploreResults({ term, accessToken, openFilters }) {
+export default function ExploreResults({ term, accessToken, openFilters, exploreUpdate, onExploreUpdateApplied }) {
   const [selectedStores, setSelectedStores] = useState([])
   const [order, setOrder] = useState('relevance')
   const [selected, setSelected] = useState(null)
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  const [featured, setFeatured] = useState(null)
   const [feedLimit, setFeedLimit] = useState(feedPageSize)
   const storeRevision = useSyncExternalStore(subscribeToStoreChanges, getStoresRevision)
   const dialog = useRef(null)
@@ -157,13 +158,35 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
     setAttempt((count) => count + 1)
   }
 
+  useEffect(() => {
+    setFeatured(null)
+  }, [storeRevision])
+
+  useEffect(() => {
+    if (!isFeed || !exploreUpdate) return
+    setFeatured(exploreUpdate)
+    setSelectedStores([])
+    setOrder('relevance')
+    setFeedLimit(feedPageSize)
+    window.scrollTo(0, 0)
+    onExploreUpdateApplied?.()
+  }, [isFeed, exploreUpdate, onExploreUpdateApplied])
+
   const scopeMessage = scopeMessages[result?.scope]
   const searched = result?.searchedStores ?? []
   const unavailable = result?.unavailableStores ?? []
   const storeLinks = (result?.webListings ?? []).map((item) => ({ ...item, external: true }))
   const catalogProducts = result?.products ?? []
+  const featuredProducts = [
+    ...(featured?.products ?? []),
+    ...(featured?.webListings ?? []).map((item) => ({ ...item, external: true })),
+  ]
+  const feedProducts = new Map(featuredProducts.map((item) => [item.url, item]))
+  for (const item of [...storeLinks, ...catalogProducts]) {
+    if (!feedProducts.has(item.url)) feedProducts.set(item.url, item)
+  }
   const candidates = isFeed
-    ? interleaveProducts([...storeLinks, ...catalogProducts], (product) => product.brand)
+    ? interleaveProducts([...feedProducts.values()], (product) => product.brand)
     : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
   const brands = [...new Set([...selectedStores, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
   const products = selectedStores.length
@@ -196,7 +219,7 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
       onPreferencesSaved={retrySearch} openByDefault={openFilters} />
   )
 
-  if (!result) {
+  if (!result && !featured) {
     return (
       <>
         {filters}
@@ -221,13 +244,13 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
       {isFeed && candidates.length > 0 && (
         <h2 className="mb-4 font-serif text-2xl tracking-tight">From your stores</h2>
       )}
-      {(result.error || unavailable.length > 0) && (
+      {(result?.error || unavailable.length > 0) && (
         <p role="status" className="mb-4 text-sm text-stone-700">
-          {result.error ? 'Your stores couldn’t be loaded right now.' : 'Some stores couldn’t be loaded.'}{' '}
+          {result?.error ? 'Your stores couldn’t be loaded right now.' : 'Some stores couldn’t be loaded.'}{' '}
           <button type="button" className="cursor-pointer underline underline-offset-4" onClick={retrySearch}>Try again</button>
         </p>
       )}
-      {result.unpricedStoresOmitted && (
+      {result?.unpricedStoresOmitted && (
         <p className="mb-4 text-sm text-stone-700">Stores without product prices are excluded from this budget search.</p>
       )}
       {!isFeed && candidates.length > 0 && (
@@ -243,7 +266,7 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
             </li>
           ))}
         </ProductGrid>
-      ) : !result.error && !(isFeed && unavailable.length > 0 && searched.length === 0) && (
+      ) : !result?.error && !(isFeed && unavailable.length > 0 && searched.length === 0) && (
         <div className="rounded-md bg-[#eee8de] px-5 py-6">
           <p className="font-medium">
             {scopeMessage ?? (isFeed ? 'No products are available from your saved stores right now.' : searched.length || unavailable.length

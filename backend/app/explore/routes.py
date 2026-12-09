@@ -260,10 +260,12 @@ def named_storefronts(query: str) -> tuple[tuple[Storefront, ...], str]:
     return named, query
 
 
-def saved_store_entries(user_id: UUID) -> list[tuple[str, str]]:
+def saved_store_entries(user_id: UUID, store_id: UUID | None = None) -> list[tuple[str, str]]:
     statement = select(SavedStore.name, SavedStore.website_url).where(SavedStore.user_id == user_id).order_by(
         SavedStore.created_at.desc(), SavedStore.id.desc()
     )
+    if store_id is not None:
+        statement = statement.where(SavedStore.id == store_id)
     with Session(get_engine()) as session:
         return [(name, url) for name, url in session.execute(statement)]
 
@@ -426,8 +428,8 @@ def discovery_batch(store: Storefront, term: str, _cache_window: int) -> tuple[P
     return tuple(batch)
 
 
-async def discover_saved_stores(user_id: UUID) -> SearchResults:
-    entries = await asyncio.to_thread(saved_store_entries, user_id)
+async def discover_saved_stores(user_id: UUID, *, store_id: UUID | None = None) -> SearchResults:
+    entries = await asyncio.to_thread(saved_store_entries, user_id, store_id)
     stores = tuple(dict.fromkeys(catalog for _, url in entries if (catalog := catalog_for_url(url))))
     web_stores = additional_stores(entries)
     if not stores and not web_stores:
@@ -469,15 +471,20 @@ async def discover_saved_stores(user_id: UUID) -> SearchResults:
         product for row in zip_longest(*(items.values() for items in by_store.values()))
         for product in row if product is not None
     ]
-    seen = await asyncio.to_thread(
-        saved_product_urls, user_id, [item.url for item in [*catalog_products, *web.webListings]],
-    )
+    seen = set()
+    if store_id is None:
+        seen = await asyncio.to_thread(
+            saved_product_urls, user_id, [item.url for item in [*catalog_products, *web.webListings]],
+        )
     web.webListings = [item for item in web.webListings if item.url not in seen]
     result = merge_store_results(SearchResults(
         products=[], budgetApplied=False, searchedStores=[store.name for store in stores if store.name in searched],
         unavailableStores=[store.name for store in stores if store.name not in searched],
     ), web)
     candidates = [product for product in catalog_products if product.url not in seen]
+    if store_id is not None:
+        result.products = candidates
+        return result
     if not candidates:
         return result
 

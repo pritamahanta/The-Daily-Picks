@@ -81,6 +81,8 @@ def is_store_add_request(question: str) -> bool:
     if command is None:
         return False
     target = question[command.end():]
+    if re.search(r"\b(?:to|in|into|on)\s+(?:my\s+)?(?:explore|the feed)\b", target, re.I):
+        return False
     bare_target = re.sub(r"\s+please$", "", target.rstrip(" .?!"), flags=re.I)
     return bool(
         STORE_DESTINATION.search(target)
