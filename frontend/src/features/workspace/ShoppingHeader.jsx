@@ -50,7 +50,13 @@ export default function ShoppingHeader({ links, active, overlay = false, onSignO
             <button type="submit" className="min-h-11 text-sm underline-offset-4 hover:underline">Search</button>
           </form>
           {onSignOut && (
-            <button type="button" onClick={onSignOut} className="min-h-11 text-sm underline-offset-4 hover:underline">Sign out</button>
+            <div className="ml-auto flex items-center gap-4">
+              <a href="#/connections" aria-current={active === '#/connections' ? 'page' : undefined}
+                className="inline-flex min-h-9 items-center rounded-md border border-current px-3 text-sm font-medium underline-offset-4 hover:underline aria-[current=page]:underline">
+                Connections
+              </a>
+              <button type="button" onClick={onSignOut} className="min-h-11 text-sm underline-offset-4 hover:underline">Sign out</button>
+            </div>
           )}
         </div>
       </div>

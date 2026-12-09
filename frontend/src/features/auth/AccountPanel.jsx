@@ -15,7 +15,7 @@ const guestLinks = [
 
 const privatePages = new Set([
   '#/orders', '#/history', '#/overview', '#/purchases', '#/receipts',
-  '#/stores', '#/saved', '#/collections', '#/preferences', '#/ask',
+  '#/stores', '#/saved', '#/collections', '#/preferences', '#/ask', '#/connections',
 ])
 
 export default function AccountPanel() {

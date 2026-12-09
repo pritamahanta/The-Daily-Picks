@@ -7,7 +7,7 @@ import HomeHero from '../home/HomeHero.jsx'
 import PreferencesPanel from '../preferences/PreferencesPanel.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
-import GmailConnectionControls from '../gmail/GmailConnectionControls.jsx'
+import ConnectionsPanel from '../gmail/ConnectionsPanel.jsx'
 import StoresPanel from '../stores/StoresPanel.jsx'
 import ShoppingHeader from './ShoppingHeader.jsx'
 import useShoppingLocation from './useShoppingLocation.js'
@@ -22,6 +22,7 @@ const primaryPages = [
 
 const pages = [
   ...primaryPages,
+  { href: '#/connections', label: 'Connections' },
   { href: '#/stores', label: 'My Stores', parent: '#/explore' },
   { href: '#/preferences', label: 'Preferences', parent: '#/explore' },
   { href: '#/saved', label: 'Saved items', parent: '#/explore' },
@@ -50,7 +51,6 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
   const history = page.href === '#/history'
   const heading = useRef(null)
   const [purchaseVersion, setPurchaseVersion] = useState(0)
-  const [emailSettingsOpen, setEmailSettingsOpen] = useState(false)
   const { accessToken } = session
 
   useEffect(() => {
@@ -104,20 +104,8 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
-          {page.href === '#/preferences' && (
-            <>
-              <PreferencesPanel accessToken={accessToken} />
-              <details className="mt-6 border-t border-stone-300 pt-4"
-                onToggle={(event) => setEmailSettingsOpen(event.currentTarget.open)}>
-                <summary className="w-fit cursor-pointer text-sm font-medium">Email order updates</summary>
-                {emailSettingsOpen && (
-                  <div className="mt-3">
-                    <GmailConnectionControls accessToken={accessToken} purpose="receipts" />
-                  </div>
-                )}
-              </details>
-            </>
-          )}
+          {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
+          {page.href === '#/connections' && <ConnectionsPanel accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}
         </main>
       )}

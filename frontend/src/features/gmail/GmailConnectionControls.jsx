@@ -11,6 +11,8 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
   const [refresh, setRefresh] = useState(0)
   const [action, setAction] = useState('')
   const [notice, setNotice] = useState(null)
+  const [awaitingConsent, setAwaitingConsent] = useState(false)
+  const managing = purpose === 'manage'
   const receiptAccess = purpose === 'receipts'
   const allowed = receiptAccess ? connection?.can_import : connection?.can_send
   const connectLabel = receiptAccess
@@ -40,7 +42,19 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
     return () => controller.abort()
   }, [accessToken, onConnectionChange, refresh])
 
+  useEffect(() => {
+    if (!managing || !awaitingConsent) return
+    function refreshAfterConsent() {
+      setAwaitingConsent(false)
+      setNotice(null)
+      setRefresh((previous) => previous + 1)
+    }
+    window.addEventListener('focus', refreshAfterConsent, { once: true })
+    return () => window.removeEventListener('focus', refreshAfterConsent)
+  }, [managing, awaitingConsent])
+
   function checkConnection() {
+    setAwaitingConsent(false)
     setNotice(null)
     setConnection(null)
     onConnectionChange?.(null)
@@ -81,7 +95,7 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
     }
   }
 
-  async function connect() {
+  async function connect(requestedPurpose) {
     const tab = window.open('about:blank', '_blank')
     if (!tab) {
       setNotice({ error: true, text: 'Allow the sign-in tab to open and try again.' })
@@ -91,10 +105,11 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
     setAction('connect')
     setNotice(null)
     try {
-      const response = await gmailRequest(accessToken, `connect?purpose=${purpose}`, { method: 'POST' })
+      const response = await gmailRequest(accessToken, `connect?purpose=${requestedPurpose}`, { method: 'POST' })
       if (!response.ok) throw new Error('Could not start Gmail sign-in')
       const { url } = await response.json()
       tab.location.replace(url)
+      if (managing) setAwaitingConsent(true)
       setNotice({ text: 'After signing in with Google, return here and check the connection.' })
     } catch {
       tab.close()
@@ -123,15 +138,38 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
     <div className="space-y-3 text-sm">
       {!connection && <p role="status">Checking Gmail…</p>}
       {connection?.configured === false && <p>Gmail is unavailable.</p>}
+      {managing && connection?.configured && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Permission
+            title="Read order emails"
+            description="Use supported retailers’ emails to track shipments and pending refunds for recorded orders."
+            allowed={connection.can_import}
+            disabled={!!action || awaitingConsent}
+            onGrant={() => connect('receipts')}
+          />
+          <Permission
+            title="Send email from Ask"
+            description="Review and edit a draft in Ask, then choose when to send it from your Gmail account."
+            allowed={connection.can_send}
+            disabled={!!action || awaitingConsent}
+            onGrant={() => connect('send')}
+          />
+        </div>
+      )}
       {connection?.configured && (
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {!allowed && (
-            <button type="button" onClick={connect} disabled={!!action || disabled} className="underline underline-offset-4 disabled:opacity-60">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {managing && (
+            <p className="me-auto min-w-0 break-words text-stone-700">
+              {connection.email ? `Connected as ${connection.email}` : 'Gmail is disconnected.'}
+            </p>
+          )}
+          {!managing && !allowed && (
+            <button type="button" onClick={() => connect(purpose)} disabled={!!action || disabled} className="underline underline-offset-4 disabled:opacity-60">
               {connectLabel}
             </button>
           )}
           {connection.email && (
-            <button type="button" onClick={disconnect} disabled={!!action || disabled} className="underline underline-offset-4 disabled:opacity-60">
+            <button type="button" onClick={disconnect} disabled={!!action || disabled || awaitingConsent} className="underline underline-offset-4 disabled:opacity-60">
               Disconnect Gmail
             </button>
           )}
@@ -146,7 +184,7 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
       {receiptAccess && allowed && (
         <p className="wrap-anywhere text-stone-700">Gmail access granted for {connection.email}.</p>
       )}
-      {receiptAccess && allowed && connection.configured && typeof connection.receipt_sync_enabled === 'boolean' && (
+      {(receiptAccess || managing) && connection?.can_import && connection.configured && typeof connection.receipt_sync_enabled === 'boolean' && (
         <div className="space-y-2 border-t border-stone-300 pt-3">
           <button
             type="button"
@@ -197,5 +235,22 @@ export default function GmailConnectionControls({ accessToken, purpose, onConnec
       )}
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </div>
+  )
+}
+
+function Permission({ title, description, allowed, disabled, onGrant }) {
+  return (
+    <section className="flex min-w-0 flex-col items-start rounded-lg border border-stone-200 bg-[#fffcf6] p-4">
+      <h3 className="font-medium">{title}</h3>
+      <p className="mt-1 grow leading-relaxed text-stone-700">{description}</p>
+      {allowed ? (
+        <p className="mt-3 inline-flex min-h-10 items-center text-[#304725]">Access granted</p>
+      ) : (
+        <button type="button" disabled={disabled} onClick={onGrant} aria-label={`Grant access to ${title.toLowerCase()}`}
+          className="mt-3 min-h-10 rounded-md border border-[#304725] px-3 font-medium text-[#304725] hover:bg-[#eef0e7] disabled:opacity-60">
+          Grant access
+        </button>
+      )}
+    </section>
   )
 }
