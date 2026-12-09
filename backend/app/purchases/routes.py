@@ -1,6 +1,7 @@
 from calendar import monthrange
 from datetime import date
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
@@ -70,9 +71,16 @@ def list_purchases(
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     completed_only: bool = False,
 ) -> list[PurchaseResponse]:
+    response.headers["Cache-Control"] = "no-store"
+    return purchases_for_user(current_user.id, limit, offset, completed_only=completed_only)
+
+
+def purchases_for_user(
+    user_id: UUID, limit: int, offset: int, *, completed_only: bool,
+) -> list[PurchaseResponse]:
     statement = (
         select(Purchase)
-        .where(Purchase.user_id == current_user.id)
+        .where(Purchase.user_id == user_id)
         .options(selectinload(Purchase.items))
         .order_by(*_RECENT_FIRST)
         .limit(limit)
@@ -82,13 +90,7 @@ def list_purchases(
         statement = statement.where(is_completed())
 
     with Session(get_engine()) as session:
-        purchases = [
-            PurchaseResponse.model_validate(purchase)
-            for purchase in session.scalars(statement)
-        ]
-
-    response.headers["Cache-Control"] = "no-store"
-    return purchases
+        return [PurchaseResponse.model_validate(purchase) for purchase in session.scalars(statement)]
 
 
 @router.get("/active")
@@ -98,11 +100,20 @@ def list_active_purchases(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> list[ActivePurchaseResponse]:
+    response.headers["Cache-Control"] = "no-store"
+    return active_purchases_for_user(current_user.id, limit, offset)
+
+
+def is_active():
+    return or_(has_active_updates(), ~has_delivery() & ~is_fully_refunded())
+
+
+def active_purchases_for_user(user_id: UUID, limit: int, offset: int) -> list[ActivePurchaseResponse]:
     page = (
         select(Purchase.id)
         .where(
-            Purchase.user_id == current_user.id,
-            or_(has_active_updates(), ~has_delivery() & ~is_fully_refunded()),
+            Purchase.user_id == user_id,
+            is_active(),
         )
         .order_by(*_RECENT_FIRST)
         .limit(limit)
@@ -160,7 +171,6 @@ def list_active_purchases(
             )
             for purchase, pending, shipped, delivered, eta, latest, missing_dates, refund_count in session.execute(statement)
         ]
-    response.headers["Cache-Control"] = "no-store"
     return purchases
 
 
@@ -171,6 +181,11 @@ def get_monthly_spending(
     month: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
     completed_only: bool = False,
 ) -> MonthlySpendingResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return monthly_spending_for_user(current_user.id, month, completed_only=completed_only)
+
+
+def monthly_spending_for_user(user_id: UUID, month: str, *, completed_only: bool) -> MonthlySpendingResponse:
     try:
         first_day = date.fromisoformat(f"{month}-01")
     except ValueError as error:
@@ -180,7 +195,7 @@ def get_monthly_spending(
     month_purchases = (
         select(Purchase.id, Purchase.currency, Purchase.total_minor)
         .where(
-            Purchase.user_id == current_user.id,
+            Purchase.user_id == user_id,
             Purchase.purchased_on.between(first_day, last_day),
         )
     )
@@ -223,5 +238,4 @@ def get_monthly_spending(
             for row in session.execute(statement)
         ]
 
-    response.headers["Cache-Control"] = "no-store"
     return MonthlySpendingResponse(month=month, totals=totals)

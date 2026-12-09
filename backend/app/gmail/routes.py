@@ -3,7 +3,7 @@ from hashlib import sha256
 import logging
 from secrets import token_urlsafe
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -55,8 +55,13 @@ class ReceiptSyncPreference(BaseModel):
 
 @router.get("/connection")
 def connection_status(current_user: AuthenticatedUser, response: Response) -> GmailStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return gmail_status_for_user(current_user.id)
+
+
+def gmail_status_for_user(user_id: UUID) -> GmailStatus:
     with Session(get_engine()) as session:
-        record = session.get(GmailConnection, current_user.id)
+        record = session.get(GmailConnection, user_id)
         result = GmailStatus(
             configured=gmail_config() is not None,
             email=record.email if record and record.encrypted_refresh_token else None,
@@ -69,7 +74,6 @@ def connection_status(current_user: AuthenticatedUser, response: Response) -> Gm
             last_receipt_sync_at=record.last_receipt_sync_at if record else None,
             last_receipt_sync_succeeded=record.last_receipt_sync_succeeded if record else None,
         )
-    response.headers["Cache-Control"] = "no-store"
     return result
 
 

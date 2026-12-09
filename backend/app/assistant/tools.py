@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.assistant.app_reads import APP_READ_TOOLS, READ_ACTIONS, call_read_tool
 from app.database import get_engine
 from app.purchases.models import Purchase, PurchaseItem
 from app.shipments.models import Shipment
@@ -37,6 +38,7 @@ class RefundEmailDraft(DeliveryEmailDraft):
 
 
 TOOLS = [
+    *APP_READ_TOOLS,
     {
         "type": "function",
         "name": "search_purchases",
@@ -245,6 +247,8 @@ def draft_refund_email(user_id: UUID, purchase_id: UUID) -> dict | RefundEmailDr
 
 def call_tool(user_id: UUID, name: str, arguments: str) -> dict | DeliveryEmailDraft:
     try:
+        if name in READ_ACTIONS:
+            return call_read_tool(user_id, name, arguments)
         if name == "search_purchases":
             filters = SearchArgs.model_validate_json(arguments)
             return search_purchases(user_id, filters.query)
@@ -260,6 +264,8 @@ def call_tool(user_id: UUID, name: str, arguments: str) -> dict | DeliveryEmailD
     except ValidationError:
         return {"error": "Invalid arguments for this tool."}
     except HTTPException as error:
+        if error.status_code == 422 and name == "read_monthly_spending":
+            return {"error": "Enter a valid month in YYYY-MM format."}
         if error.status_code != 404:
             raise
         return {"error": "Purchase not found."}

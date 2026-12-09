@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.assistant.agent import OrderAnswer
+from app.assistant.app_reads import refund_summary
 from app.assistant.tools import format_delivery_email, format_refund_email, shipment_summary
 from app.database import get_engine
 from app.purchases.models import Purchase
@@ -46,7 +47,7 @@ def answer_imported_order_question(user_id: UUID, question: str) -> OrderAnswer 
     }
     if not references:
         return None
-    statement = select(Purchase.id, Purchase.store_name, Purchase.order_number).where(
+    statement = select(Purchase.id, Purchase.store_name, Purchase.order_number, Purchase.currency).where(
         Purchase.user_id == user_id,
         Purchase.from_gmail.is_(True),
         func.lower(Purchase.order_number).in_(references),
@@ -64,11 +65,23 @@ def answer_imported_order_question(user_id: UUID, question: str) -> OrderAnswer 
                 return OrderAnswer.with_draft(
                     format_refund_email(purchase.store_name, purchase.order_number), local_only=True,
                 )
-            return OrderAnswer(
-                answer=f"Check Orders for any saved refund updates for {purchase.order_number}, "
-                "or ask me to draft a refund follow-up with that order number.",
-                local_only=True,
-            )
+            refunds = refund_summary(session, purchase.id, purchase.currency)
+            if not refunds["refunds"]:
+                return OrderAnswer(
+                    answer=f"Order {purchase.order_number} has no saved refund updates yet.",
+                    local_only=True,
+                )
+            lines = [f"Order {purchase.order_number} · Saved refund updates"]
+            for refund in refunds["refunds"]:
+                line = refund["status"].capitalize()
+                if refunded_on := refund["refunded_on"]:
+                    line += f" · Refunded {refunded_on}"
+                elif requested_on := refund["requested_on"]:
+                    line += f" · Requested {requested_on}"
+                lines.append(line)
+            if refunds["has_more"]:
+                lines.append("View the remaining refunds in Orders.")
+            return OrderAnswer(answer="\n".join(lines), local_only=True)
         return shipment_answer(session, purchase, draft_email)
 
 

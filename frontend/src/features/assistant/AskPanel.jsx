@@ -9,6 +9,7 @@ const errorMessages = {
 }
 const lookupError = 'Couldn’t answer your question right now. Try again.'
 const starters = [
+  ['My stores', 'How many stores do I have right now?'],
   ['Track a delivery', 'Can you check the delivery status for order #'],
   ['Follow up on a refund', 'Draft a refund follow-up for order #'],
   ['Write to a store', 'Draft an email to '],
@@ -144,7 +145,7 @@ export default function AskPanel({ accessToken }) {
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
-              event.currentTarget.form.requestSubmit()
+              if (!loading && question.trim()) event.currentTarget.form.requestSubmit()
             }
           }}
           readOnly={loading}

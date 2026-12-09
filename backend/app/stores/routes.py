@@ -79,19 +79,18 @@ def list_stores(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> list[SavedStoreResponse]:
+    response.headers["Cache-Control"] = "no-store"
+    return saved_stores_for_user(current_user.id)
+
+
+def saved_stores_for_user(user_id: UUID) -> list[SavedStoreResponse]:
     statement = (
         select(SavedStore)
-        .where(SavedStore.user_id == current_user.id)
+        .where(SavedStore.user_id == user_id)
         .order_by(SavedStore.created_at.desc(), SavedStore.id.desc())
     )
     with Session(get_engine()) as session:
-        stores = [
-            store_response(store)
-            for store in session.scalars(statement)
-        ]
-
-    response.headers["Cache-Control"] = "no-store"
-    return stores
+        return [store_response(store) for store in session.scalars(statement)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
