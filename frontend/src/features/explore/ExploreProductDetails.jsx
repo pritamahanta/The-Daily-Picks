@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import SaveProduct from '../collections/SaveProduct.jsx'
+import { retailerPolicySummaries } from './retailerPolicySummaries.js'
 
 const rupees = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -38,26 +39,45 @@ function ColorSwatch({ label, selected, soldOut, onClick }) {
   )
 }
 
-function ProductGallery({ images, title, groups, group, onGroupChange, resetKey }) {
-  const visible = groups[group] ?? images
+function ProductGallery({ images, title, groups, preferredGroup }) {
+  const [selection, setSelection] = useState(null)
+  const [position, setPosition] = useState(0)
+  const groupNames = Object.keys(groups)
+  const groupedImages = new Set(Object.values(groups).flat())
+  const otherImages = images.filter((url) => !groupedImages.has(url))
+  const group = selection ?? (groups[preferredGroup] ? preferredGroup : groupNames[0])
+  const namedPhotos = groups[group]
+  const visible = namedPhotos ?? otherImages.slice(position, position + 1)
+  const showPhotoPicker = !namedPhotos && otherImages.length > 1
   return (
     <section aria-label="Product gallery" className="min-w-0 self-start">
-      {Object.keys(groups).length > 0 && (
+      {groupNames.length > 0 && (
         <div aria-label="Photo filters" role="group" className="flex flex-wrap gap-2 bg-[#f2eee7] px-4 py-3 pr-24 sm:pr-4">
-          {['All photos', ...Object.keys(groups)].map((option) => (
-            <button key={option} type="button" aria-pressed={group === option} onClick={() => onGroupChange(option)}
+          {[...groupNames, ...(otherImages.length ? ['Other photos'] : [])].map((option) => (
+            <button key={option} type="button" aria-pressed={group === option}
+              onClick={() => { setSelection(option); setPosition(0) }}
               className="min-h-9 rounded-full border border-stone-300 px-3 text-xs aria-pressed:border-[#56624a] aria-pressed:bg-[#e8ecdf]">
-              {option === 'All photos' ? option : option + '’s photos'}
+              {option === 'Other photos' ? option : option + '’s photos'}
             </button>
           ))}
         </div>
       )}
-      <div key={resetKey + group} role="region" aria-label="Product photos" tabIndex={visible.length > 1 ? 0 : undefined}
-        className="max-h-[54svh] space-y-1 overflow-y-auto bg-[#ece6dc] sm:max-h-[92svh]">
+      {showPhotoPicker && (
+        <div aria-label="Gallery navigation" role="group"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 bg-[#fffcf6] px-3 py-2 pr-24 text-xs sm:pr-3">
+          <button type="button" disabled={position === 0} onClick={() => setPosition(position - 1)}
+            className="min-h-9 rounded-md border border-stone-300 px-2.5 disabled:opacity-40">Previous</button>
+          <span role="status">Photo {position + 1} of {otherImages.length}</span>
+          <button type="button" disabled={position === otherImages.length - 1} onClick={() => setPosition(position + 1)}
+            className="min-h-9 rounded-md border border-stone-300 px-2.5 disabled:opacity-40">Next</button>
+        </div>
+      )}
+      <div key={(group ?? '') + position} role="region" aria-label="Product photos" tabIndex={visible.length ? 0 : undefined}
+        className="max-h-[54svh] space-y-1 overflow-y-auto bg-[#ece6dc] sm:max-h-[min(82svh,52rem)]">
         {visible.map((url, index) => (
-          <img key={url} src={url} alt={title + ', photo ' + (index + 1) + ' of ' + visible.length}
+          <img key={url} src={url} alt={title + ', photo ' + (namedPhotos ? index + 1 : position + 1)}
             loading={index === 0 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
-            className="block h-[min(52svh,34rem)] w-full object-contain sm:h-[min(76svh,49rem)]" />
+            className="block h-auto w-full" />
         ))}
       </div>
     </section>
@@ -108,6 +128,19 @@ function DetailSection({ title, children }) {
   )
 }
 
+function PolicyTerms({ terms }) {
+  return (
+    <dl className="space-y-3">
+      {terms.map(([label, value]) => (
+        <div key={label}>
+          <dt className="font-medium text-[#24201c]">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 async function loadDetails(url, token, signal) {
   const query = new URLSearchParams({ url })
   const response = await fetch(apiOrigin + '/api/explore/product?' + query, {
@@ -123,7 +156,6 @@ export default function ExploreProductDetails({ product, accessToken }) {
   const [request, setRequest] = useState({ url: product.url })
   const [failedUrl, setFailedUrl] = useState(null)
   const [chosen, setChosen] = useState(null)
-  const [photoGroup, setPhotoGroup] = useState(null)
   const [showAllColors, setShowAllColors] = useState(false)
 
   useEffect(() => {
@@ -137,7 +169,6 @@ export default function ExploreProductDetails({ product, accessToken }) {
             linkedColors: details.linked_colors?.length ? details.linked_colors : previous?.linkedColors ?? [],
           }))
           setChosen(null)
-          setPhotoGroup(null)
         }
       })
       .catch(() => {
@@ -164,10 +195,10 @@ export default function ExploreProductDetails({ product, accessToken }) {
     const matching = galleryImages.filter((url) => urls.includes(url))
     return matching.length ? [[key, matching]] : []
   }))
-  const group = photoGroup ?? (groups[active?.photo_group] ? active.photo_group : 'All photos')
   const shopUrl = new URL(currentUrl)
   if (active?.id) shopUrl.searchParams.set('variant', active.id)
-  const { Shipping: shipping, ...returns } = product.policies ?? {}
+  const policy = retailerPolicySummaries[product.brand]
+  const galleryKey = [currentUrl, currentColor, active?.options.Gender, ...galleryImages].join('|')
   const coupons = details?.coupons ?? []
   const linkedColors = listing?.linkedColors ?? []
   const selectedColor = linkedColors.find((color) => color.url === currentUrl)
@@ -175,7 +206,7 @@ export default function ExploreProductDetails({ product, accessToken }) {
     ? linkedColors
     : [...linkedColors.slice(0, 4), ...linkedColors.slice(4).filter((color) => color.url === currentUrl)]
   const facts = Object.entries(details?.facts ?? {})
-  const description = details?.summary || (currentUrl === product.url ? product.description : '')
+  const description = details?.summary || (currentUrl === product.url && facts.length === 0 ? product.description : '')
   const loading = request.url !== failedUrl && currentUrl !== request.url
   const initialLoading = !listing && !failedUrl
 
@@ -191,8 +222,8 @@ export default function ExploreProductDetails({ product, accessToken }) {
         <button type="submit" autoFocus
           className="min-h-10 rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium hover:bg-[#eee7db]">Close</button>
       </form>
-      <ProductGallery images={galleryImages} title={name} groups={groups} group={group} onGroupChange={setPhotoGroup}
-        resetKey={currentUrl + (active?.image ?? '') + (currentColor ?? '')} />
+      <ProductGallery key={galleryKey} images={galleryImages} title={name} groups={groups}
+        preferredGroup={active?.photo_group} />
       <div className="min-w-0 px-5 py-6 sm:px-9 sm:pb-9 sm:pt-14">
         <h2 id="explore-product-name" className="wrap-anywhere text-2xl font-medium leading-tight tracking-tight lg:text-[1.8rem]">
           {name}
@@ -225,7 +256,7 @@ export default function ExploreProductDetails({ product, accessToken }) {
         {failedUrl && failedUrl !== product.url && <p role="status" className="mt-3 text-xs text-red-800">Couldn’t load that color. Choose another color or try it again.</p>}
         {active && (
           <VariantChoices variant={active} variants={variants} names={details.option_names ?? []}
-            onSelect={(variant) => { setChosen(variant); setPhotoGroup(null) }} />
+            onSelect={setChosen} />
         )}
         {coupons.length > 0 && (
           <div className="mt-4 text-sm">
@@ -238,28 +269,22 @@ export default function ExploreProductDetails({ product, accessToken }) {
         <div className="mt-5 flex flex-wrap items-center gap-3 [&>div]:mt-0">
           <a href={shopUrl.href} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-11 grow items-center justify-center gap-2 bg-[#303e29] px-4 py-2 text-sm font-medium text-white hover:bg-[#3c4732]">
-            Shop at {product.brand} <span aria-hidden="true">↗</span>
+            Shop at {product.brand}
           </a>
           {!!galleryImages.length && price != null && (
-            <SaveProduct key={currentUrl} accessToken={accessToken}
+            <SaveProduct key={currentUrl} accessToken={accessToken} showSavedLink={false}
               product={{ ...product, url: currentUrl, name, price, priceFrom, preOrder, image: galleryImages[0] }} />
           )}
         </div>
         <div className="mt-5 border-t border-stone-300">
-          {shipping && (
+          {policy?.shipping && (
             <DetailSection title="Shipping">
-              <p>See the retailer’s delivery estimates, charges, and shipping terms.</p>
-              <a href={shipping} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Read shipping policy ↗</a>
+              <PolicyTerms terms={policy.shipping} />
             </DetailSection>
           )}
-          {Object.keys(returns).length > 0 && (
-            <DetailSection title="Returns & exchanges">
-              <p>See eligibility, return windows, fees, and how refunds are issued.</p>
-              <ul className="space-y-2">
-                {Object.entries(returns).map(([label, url]) => (
-                  <li key={url}><a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label} ↗</a></li>
-                ))}
-              </ul>
+          {policy?.returns && (
+            <DetailSection title="Returns, exchanges & refunds">
+              <PolicyTerms terms={policy.returns} />
             </DetailSection>
           )}
           {(facts.length > 0 || details?.care || product.matchReason || product.fitNote) && (

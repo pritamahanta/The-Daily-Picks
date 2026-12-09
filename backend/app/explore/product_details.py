@@ -13,13 +13,15 @@ from app.stores.catalogs import Storefront
 SHOPIFY_CDN = "cdn.shopify.com"
 PRODUCT_PATH = re.compile(r"/products/[a-z0-9][a-z0-9_-]{0,199}")
 DETAIL_LABELS = re.compile(
-    r"\b(composition|fabric|material|colou?r|fit|model info|wash care|care instructions|care|notes?)\s*:",
+    r"\b(composition|fabric|material|colou?r|fit|model info|wash care|care instructions|care|notes?"
+    r"|generic name|net qty|date of manufacture)\s*(?::|\s[-–—]\s)",
     re.IGNORECASE,
 )
 LABEL_NAMES = {
     "composition": "Material", "fabric": "Material", "material": "Material",
     "color": "Color", "colour": "Color", "fit": "Fit", "model info": "Model",
     "wash care": "Care", "care instructions": "Care", "care": "Care",
+    "generic name": "Type", "net qty": "Quantity", "date of manufacture": "Manufactured",
 }
 COUPON = re.compile(
     r"\b(?i:use\s+(?:coupon\s+)?code|(?:coupon|discount|promo)\s+code)\s*:?\s*([A-Z][A-Z0-9_-]{2,24})\b"
@@ -243,7 +245,7 @@ def parse_product_details(payload: dict, store: Storefront) -> ProductDetails:
         summary=readable_excerpt(summary, 440),
         facts={
             key: readable_excerpt(fields[key], 200)
-            for key in ("Material", "Color", "Fit", "Sizes", "Model")
+            for key in ("Material", "Color", "Fit", "Sizes", "Model", "Type", "Quantity", "Manufactured")
             if key in fields and not (key == "Sizes" and "Size" in option_names) and not (key == "Color" and "Color" in option_names)
         },
         care=readable_excerpt(fields.get("Care", ""), 500),
@@ -255,7 +257,7 @@ def parse_product_details(payload: dict, store: Storefront) -> ProductDetails:
         photo_groups={
             group: urls
             for group in ("Men", "Women")
-            if (urls := [url for url, groups in images.items() if group in groups])
+            if (urls := [url for url, groups in images.items() if groups == {group}])
         },
     )
 

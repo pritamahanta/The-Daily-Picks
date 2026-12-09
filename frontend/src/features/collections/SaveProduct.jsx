@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSavedStatus, saveProduct } from './savedProductsApi.js'
 
-export default function SaveProduct({ accessToken, product }) {
+export default function SaveProduct({ accessToken, product, showSavedLink = true }) {
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -36,7 +36,7 @@ export default function SaveProduct({ accessToken, product }) {
       {saved ? (
         <div className="flex min-h-11 flex-wrap items-center gap-3">
           <span role="status" className="font-medium">Saved</span>
-          <a className="underline underline-offset-4" href="#/saved">View saved items</a>
+          {showSavedLink && <a className="underline underline-offset-4" href="#/saved">View saved items</a>}
         </div>
       ) : (
         <button
