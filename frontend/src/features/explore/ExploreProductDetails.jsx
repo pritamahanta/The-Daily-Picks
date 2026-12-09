@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import SaveProduct from '../collections/SaveProduct.jsx'
 import { retailerPolicySummaries } from './retailerPolicySummaries.js'
@@ -14,6 +14,9 @@ const colorShades = {
   'off white': '#f5f0e6', 'butter yellow': '#f3db83', 'dark brown': '#493026',
   'coffee brown': '#624638', 'dark blue': '#30435a', 'powder blue': '#aec7d9',
   'dark grey': '#55565a', 'olive green': '#677347', 'khaki green': '#7c7b52',
+  'lime yellow': '#d7c45b', 'royal blue': '#315ba6', 'rust red': '#9e4339',
+  'washed blue': '#627d96', 'almond white': '#f1ebe0', 'steel grey': '#747780',
+  'marl grey': '#b2b2b3', khaki: '#9b8a61',
   black: '#252528', white: '#fafafa', natural: '#ddcbb4', cream: '#f1e6cf',
   navy: '#283b58', blue: '#517aa3', chambray: '#7293a9', green: '#557455',
   beige: '#ccb79d', brown: '#775447', tan: '#ac8667', grey: '#a8a7a6',
@@ -31,53 +34,65 @@ function ColorSwatch({ label, selected, soldOut, onClick }) {
   return (
     <button type="button" aria-pressed={selected} disabled={soldOut} onClick={onClick}
       aria-label={soldOut ? label + ' · Out of stock' : label} title={label}
-      className={'relative inline-flex min-h-9 min-w-9 items-center justify-center border border-transparent text-xs disabled:opacity-50 aria-pressed:border-[#344532] ' +
-        (shade ? 'rounded-full p-1' : 'rounded-md px-2')}>
-      {shade ? <span aria-hidden="true" className="size-6 rounded-full border border-black/15" style={{ backgroundColor: shade }} /> : label}
-      {soldOut && <span aria-hidden="true" className="ml-0.5 rounded-full bg-[#fffcf6] text-[#24201c]">×</span>}
+      className="relative inline-flex size-9 items-center justify-center rounded-full border border-transparent p-1 text-xs disabled:opacity-50 aria-pressed:border-[#344532]">
+      <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-black/15"
+        style={{ backgroundColor: shade }}>
+        {!shade && '?'}
+      </span>
+      {soldOut && <span aria-hidden="true" className="absolute bottom-0 right-0 rounded-full bg-[#fffcf6] px-0.5 text-[#24201c]">×</span>}
     </button>
+  )
+}
+
+function ZoomablePhoto({ url, alt, eager }) {
+  const [zoomed, setZoomed] = useState(false)
+  const viewport = useRef(null)
+
+  useLayoutEffect(() => {
+    const frame = viewport.current
+    if (zoomed) frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2
+  }, [zoomed])
+
+  return (
+    <div className="relative">
+      <div ref={viewport} className={zoomed ? 'overflow-x-auto' : undefined}
+        tabIndex={zoomed ? 0 : undefined} role={zoomed ? 'region' : undefined}
+        aria-label={zoomed ? 'Pan enlarged photo horizontally' : undefined}>
+        <img src={url} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
+          className={zoomed ? 'block h-auto w-[160%] max-w-none' : 'block h-auto w-full'} />
+      </div>
+      <button type="button" onClick={() => setZoomed(!zoomed)} aria-label={(zoomed ? 'Zoom out of ' : 'Zoom in on ') + alt}
+        className="absolute left-3 top-3 min-h-10 rounded-full border border-stone-300 bg-[#fffcf6] px-3 text-xs font-medium hover:bg-[#eee7db]">
+        {zoomed ? 'Zoom out' : 'Zoom in'}
+      </button>
+    </div>
   )
 }
 
 function ProductGallery({ images, title, groups, preferredGroup }) {
   const [selection, setSelection] = useState(null)
-  const [position, setPosition] = useState(0)
   const groupNames = Object.keys(groups)
   const groupedImages = new Set(Object.values(groups).flat())
   const otherImages = images.filter((url) => !groupedImages.has(url))
   const group = selection ?? (groups[preferredGroup] ? preferredGroup : groupNames[0])
-  const namedPhotos = groups[group]
-  const visible = namedPhotos ?? otherImages.slice(position, position + 1)
-  const showPhotoPicker = !namedPhotos && otherImages.length > 1
+  const visible = groups[group] ?? otherImages
   return (
     <section aria-label="Product gallery" className="min-w-0 self-start">
       {groupNames.length > 0 && (
         <div aria-label="Photo filters" role="group" className="flex flex-wrap gap-2 bg-[#f2eee7] px-4 py-3 pr-24 sm:pr-4">
           {[...groupNames, ...(otherImages.length ? ['Other photos'] : [])].map((option) => (
             <button key={option} type="button" aria-pressed={group === option}
-              onClick={() => { setSelection(option); setPosition(0) }}
+              onClick={() => setSelection(option)}
               className="min-h-9 rounded-full border border-stone-300 px-3 text-xs aria-pressed:border-[#56624a] aria-pressed:bg-[#e8ecdf]">
               {option === 'Other photos' ? option : option + '’s photos'}
             </button>
           ))}
         </div>
       )}
-      {showPhotoPicker && (
-        <div aria-label="Gallery navigation" role="group"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 bg-[#fffcf6] px-3 py-2 pr-24 text-xs sm:pr-3">
-          <button type="button" disabled={position === 0} onClick={() => setPosition(position - 1)}
-            className="min-h-9 rounded-md border border-stone-300 px-2.5 disabled:opacity-40">Previous</button>
-          <span role="status">Photo {position + 1} of {otherImages.length}</span>
-          <button type="button" disabled={position === otherImages.length - 1} onClick={() => setPosition(position + 1)}
-            className="min-h-9 rounded-md border border-stone-300 px-2.5 disabled:opacity-40">Next</button>
-        </div>
-      )}
-      <div key={(group ?? '') + position} role="region" aria-label="Product photos" tabIndex={visible.length ? 0 : undefined}
-        className="max-h-[54svh] space-y-1 overflow-y-auto bg-[#ece6dc] sm:max-h-[min(82svh,52rem)]">
+      <div key={group} role="region" aria-label="Product photos" tabIndex={visible.length ? 0 : undefined}
+        className="max-h-[54svh] space-y-1 overflow-x-hidden overflow-y-auto bg-[#ece6dc] sm:max-h-[min(82svh,52rem)]">
         {visible.map((url, index) => (
-          <img key={url} src={url} alt={title + ', photo ' + (namedPhotos ? index + 1 : position + 1)}
-            loading={index === 0 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
-            className="block h-auto w-full" />
+          <ZoomablePhoto key={url} url={url} alt={title + ', photo ' + (index + 1)} eager={index === 0} />
         ))}
       </div>
     </section>
@@ -200,7 +215,10 @@ export default function ExploreProductDetails({ product, accessToken }) {
   const policy = retailerPolicySummaries[product.brand]
   const galleryKey = [currentUrl, currentColor, active?.options.Gender, ...galleryImages].join('|')
   const coupons = details?.coupons ?? []
-  const linkedColors = listing?.linkedColors ?? []
+  const linkedColors = (listing?.linkedColors ?? []).map(({ url, label }) => ({
+    url,
+    label: label.replace(/\s+Cropped(?:\s+Zip-Up(?:\s+Hoodie)?|\s+Fit Hoodie)?$/i, ''),
+  }))
   const selectedColor = linkedColors.find((color) => color.url === currentUrl)
   const compactColors = showAllColors
     ? linkedColors
