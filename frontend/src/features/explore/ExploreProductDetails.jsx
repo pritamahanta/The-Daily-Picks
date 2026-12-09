@@ -9,26 +9,55 @@ const rupees = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 0,
 })
 
-function ProductGallery({ images, title, groups, group, onGroupChange }) {
+const colorShades = {
+  'off white': '#f5f0e6', 'butter yellow': '#f3db83', 'dark brown': '#493026',
+  'coffee brown': '#624638', 'dark blue': '#30435a', 'powder blue': '#aec7d9',
+  'dark grey': '#55565a', 'olive green': '#677347', 'khaki green': '#7c7b52',
+  black: '#252528', white: '#fafafa', natural: '#ddcbb4', cream: '#f1e6cf',
+  navy: '#283b58', blue: '#517aa3', chambray: '#7293a9', green: '#557455',
+  beige: '#ccb79d', brown: '#775447', tan: '#ac8667', grey: '#a8a7a6',
+  red: '#a73c42', maroon: '#73323f', burgundy: '#6b3040', pink: '#df9fa9',
+  purple: '#855e92', lavender: '#b2a0c8', orange: '#d27b48', yellow: '#d8ae4d',
+}
+
+function colorShade(label) {
+  const words = ' ' + label.toLowerCase().replace(/[^a-z]+/g, ' ').replace(/\bgray\b/g, 'grey').trim() + ' '
+  return Object.entries(colorShades).find(([name]) => words.includes(' ' + name + ' '))?.[1]
+}
+
+function ColorSwatch({ label, selected, soldOut, onClick }) {
+  const shade = colorShade(label)
+  return (
+    <button type="button" aria-pressed={selected} disabled={soldOut} onClick={onClick}
+      aria-label={soldOut ? label + ' · Out of stock' : label} title={label}
+      className={'relative inline-flex min-h-9 min-w-9 items-center justify-center border border-transparent text-xs disabled:opacity-50 aria-pressed:border-[#344532] ' +
+        (shade ? 'rounded-full p-1' : 'rounded-md px-2')}>
+      {shade ? <span aria-hidden="true" className="size-6 rounded-full border border-black/15" style={{ backgroundColor: shade }} /> : label}
+      {soldOut && <span aria-hidden="true" className="ml-0.5 rounded-full bg-[#fffcf6] text-[#24201c]">×</span>}
+    </button>
+  )
+}
+
+function ProductGallery({ images, title, groups, group, onGroupChange, resetKey }) {
   const visible = groups[group] ?? images
   return (
     <section aria-label="Product gallery" className="min-w-0 self-start">
       {Object.keys(groups).length > 0 && (
-        <div aria-label="Photo filters" role="group" className="flex flex-wrap gap-2 bg-[#fffcf6] px-4 py-3 pr-24 sm:pr-4">
+        <div aria-label="Photo filters" role="group" className="flex flex-wrap gap-2 bg-[#f2eee7] px-4 py-3 pr-24 sm:pr-4">
           {['All photos', ...Object.keys(groups)].map((option) => (
             <button key={option} type="button" aria-pressed={group === option} onClick={() => onGroupChange(option)}
               className="min-h-9 rounded-full border border-stone-300 px-3 text-xs aria-pressed:border-[#56624a] aria-pressed:bg-[#e8ecdf]">
-              {option === 'All photos' ? option : `${option}’s photos`}
+              {option === 'All photos' ? option : option + '’s photos'}
             </button>
           ))}
         </div>
       )}
-      <div key={group} role="region" aria-label="Product photos" tabIndex={visible.length > 1 ? 0 : undefined}
-        className="max-h-[58svh] space-y-1 overflow-y-auto bg-[#ece6dc] sm:max-h-[79svh]">
+      <div key={resetKey + group} role="region" aria-label="Product photos" tabIndex={visible.length > 1 ? 0 : undefined}
+        className="max-h-[54svh] space-y-1 overflow-y-auto bg-[#ece6dc] sm:max-h-[92svh]">
         {visible.map((url, index) => (
-          <img key={url} src={url} alt={`${title}, photo ${index + 1} of ${visible.length}`}
+          <img key={url} src={url} alt={title + ', photo ' + (index + 1) + ' of ' + visible.length}
             loading={index === 0 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
-            className="block h-[min(52svh,34rem)] w-full object-contain sm:h-[min(65svh,42rem)]" />
+            className="block h-[min(52svh,34rem)] w-full object-contain sm:h-[min(76svh,49rem)]" />
         ))}
       </div>
     </section>
@@ -41,19 +70,21 @@ function VariantChoices({ variant, variants, names, onSelect }) {
     const matching = variants.filter((item) => previous.every((key) => item.options[key] === variant.options[key]))
     const values = [...new Set(matching.map((item) => item.options[name]))]
     return (
-      <fieldset key={name} className="mt-3 min-w-0">
-        <legend className="text-xs font-semibold text-stone-700">{name}</legend>
+      <fieldset key={name} className="mt-4 min-w-0">
+        <legend className="text-xs font-medium">{name} <span className="ml-1 text-stone-600">{variant.options[name]}</span></legend>
         <div className="mt-1.5 flex flex-wrap gap-2">
           {values.map((value) => {
             const options = matching.filter((item) => item.options[name] === value && item.available)
             const next = options.find((item) =>
               names.slice(index + 1).every((key) => item.options[key] === variant.options[key])
             ) ?? options[0]
-            return (
-              <button key={value} type="button" aria-pressed={variant.options[name] === value}
-                aria-label={next ? value : `${value} · Out of stock`} disabled={!next}
-                onClick={() => onSelect(next)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-stone-300 px-2.5 text-sm aria-pressed:border-[#56624a] aria-pressed:bg-[#e8ecdf] disabled:text-stone-500">
+            const selected = variant.options[name] === value
+            return name === 'Color' ? (
+              <ColorSwatch key={value} label={value} selected={selected} soldOut={!next} onClick={() => onSelect(next)} />
+            ) : (
+              <button key={value} type="button" aria-pressed={selected}
+                aria-label={next ? value : value + ' · Out of stock'} disabled={!next} onClick={() => onSelect(next)}
+                className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 border border-stone-300 px-2.5 text-sm aria-pressed:border-[#30382c] aria-pressed:bg-[#30382c] aria-pressed:text-white disabled:opacity-50">
                 {value}{!next && <span aria-hidden="true">×</span>}
               </button>
             )
@@ -64,125 +95,191 @@ function VariantChoices({ variant, variants, names, onSelect }) {
   })
 }
 
+function DetailSection({ title, children }) {
+  return (
+    <details className="group border-b border-stone-300">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        {title}
+        <span aria-hidden="true" className="text-base group-open:hidden">+</span>
+        <span aria-hidden="true" className="hidden text-base group-open:inline">−</span>
+      </summary>
+      <div className="space-y-3 pb-4 text-sm leading-relaxed text-stone-700">{children}</div>
+    </details>
+  )
+}
+
+async function loadDetails(url, token, signal) {
+  const query = new URLSearchParams({ url })
+  const response = await fetch(apiOrigin + '/api/explore/product?' + query, {
+    headers: { Authorization: 'Bearer ' + token },
+    signal,
+  })
+  if (!response.ok) throw new Error('Product details unavailable')
+  return response.json()
+}
+
 export default function ExploreProductDetails({ product, accessToken }) {
-  const [details, setDetails] = useState(null)
-  const [unavailable, setUnavailable] = useState(false)
+  const [listing, setListing] = useState(null)
+  const [request, setRequest] = useState({ url: product.url })
+  const [failedUrl, setFailedUrl] = useState(null)
   const [chosen, setChosen] = useState(null)
   const [photoGroup, setPhotoGroup] = useState(null)
+  const [showAllColors, setShowAllColors] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
-    const query = new URLSearchParams({ url: product.url })
-    fetch(`${apiOrigin}/api/explore/product?${query}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Product details unavailable')
-        const data = await response.json()
-        if (!controller.signal.aborted) setDetails(data)
+    loadDetails(request.url, accessToken, controller.signal)
+      .then((details) => {
+        if (!controller.signal.aborted) {
+          setListing((previous) => ({
+            url: request.url,
+            details,
+            linkedColors: details.linked_colors?.length ? details.linked_colors : previous?.linkedColors ?? [],
+          }))
+          setChosen(null)
+          setPhotoGroup(null)
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setUnavailable(true)
+        if (!controller.signal.aborted) setFailedUrl(request.url)
       })
     return () => controller.abort()
-  }, [accessToken, product.url])
+  }, [accessToken, request])
 
-  const images = details?.images?.length ? details.images : [product.image]
-  const facts = Object.entries(details?.facts ?? {})
+  const details = listing?.details
+  const currentUrl = listing?.url ?? product.url
   const variants = details?.variants ?? []
   const active = chosen ?? variants.find((variant) => variant.available) ?? variants[0]
-  const groups = details?.photo_groups ?? {}
+  const name = details?.name || product.name
+  const preOrder = details?.pre_order || (currentUrl === product.url && product.preOrder)
+  const price = active?.price ?? (currentUrl === product.url ? product.price : null)
+  const priceFrom = active?.price == null && currentUrl === product.url && product.priceFrom
+  const images = details?.images?.length ? details.images : currentUrl === product.url ? [product.image] : []
+  const currentColor = active?.options.Color
+  const otherColorImages = new Set(variants.filter((variant) => variant.options.Color !== currentColor).map((variant) => variant.image))
+  const currentColorImages = new Set(variants.filter((variant) => variant.options.Color === currentColor).map((variant) => variant.image))
+  const matchingColor = (url) => !currentColor || !otherColorImages.has(url) || currentColorImages.has(url)
+  const galleryImages = [...new Set([active?.image, ...images.filter(matchingColor)].filter(Boolean))]
+  const groups = Object.fromEntries(Object.entries(details?.photo_groups ?? {}).flatMap(([key, urls]) => {
+    const matching = galleryImages.filter((url) => urls.includes(url))
+    return matching.length ? [[key, matching]] : []
+  }))
   const group = photoGroup ?? (groups[active?.photo_group] ? active.photo_group : 'All photos')
-  const shopUrl = new URL(product.url)
+  const shopUrl = new URL(currentUrl)
   if (active?.id) shopUrl.searchParams.set('variant', active.id)
-  const policies = Object.entries(product.policies ?? {})
+  const { Shipping: shipping, ...returns } = product.policies ?? {}
   const coupons = details?.coupons ?? []
+  const linkedColors = listing?.linkedColors ?? []
+  const selectedColor = linkedColors.find((color) => color.url === currentUrl)
+  const compactColors = showAllColors
+    ? linkedColors
+    : [...linkedColors.slice(0, 4), ...linkedColors.slice(4).filter((color) => color.url === currentUrl)]
+  const facts = Object.entries(details?.facts ?? {})
+  const description = details?.summary || (currentUrl === product.url ? product.description : '')
+  const loading = request.url !== failedUrl && currentUrl !== request.url
+  const initialLoading = !listing && !failedUrl
+
+  function selectListing(url) {
+    if (url === request.url && url !== failedUrl) return
+    setFailedUrl(null)
+    setRequest({ url })
+  }
 
   return (
-    <div className="relative grid min-w-0 sm:grid-cols-[1.15fr_1fr]">
+    <div className="relative grid min-w-0 sm:grid-cols-[1.3fr_1fr]">
       <form method="dialog" className="absolute right-3 top-3 z-10">
         <button type="submit" autoFocus
-          className="min-h-11 rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium hover:bg-[#eee7db]">Close</button>
+          className="min-h-10 rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium hover:bg-[#eee7db]">Close</button>
       </form>
-      <ProductGallery images={images} title={product.name} groups={groups} group={group} onGroupChange={setPhotoGroup} />
-      <div className="min-w-0 px-5 py-6 sm:px-8 sm:pb-8 sm:pt-16">
-        <h2 id="explore-product-name" className="wrap-anywhere font-serif text-2xl leading-tight tracking-tight md:text-3xl">
-          {product.name}
+      <ProductGallery images={galleryImages} title={name} groups={groups} group={group} onGroupChange={setPhotoGroup}
+        resetKey={currentUrl + (active?.image ?? '') + (currentColor ?? '')} />
+      <div className="min-w-0 px-5 py-6 sm:px-9 sm:pb-9 sm:pt-14">
+        <h2 id="explore-product-name" className="wrap-anywhere text-2xl font-medium leading-tight tracking-tight lg:text-[1.8rem]">
+          {name}
         </h2>
-        <p className="mt-2 text-lg font-semibold tabular-nums">
-          {product.priceFrom ? 'From ' : ''}{rupees.format(product.price)}
-        </p>
-        {active?.available && active.discount && <p className="mt-1 text-sm font-medium text-[#43543b]">{active.discount}% off this option</p>}
-        {active && (
-          <p aria-live="polite" className={active.available ? 'mt-2 text-sm text-[#43543b]' : 'mt-2 text-sm font-medium text-red-800'}>
-            {!active.available ? 'Out of stock' : product.preOrder ? 'Pre-order' : active.quantity ? `${active.quantity} in stock` : 'In stock'}
-          </p>
+        {price != null && (
+          <p className="mt-2 text-lg tabular-nums">{priceFrom ? 'From ' : ''}{rupees.format(price)}</p>
         )}
-        {!active && product.preOrder && <p className="mt-1 text-sm text-stone-700">Pre-order</p>}
+        {active?.available && active.discount > 0 && <p className="mt-1 text-sm font-medium text-[#43543b]">{active.discount}% off</p>}
+        {active || preOrder ? (
+          <p aria-live="polite" className={'mt-3 border-t border-stone-300 pt-3 text-sm ' + (active?.available === false ? 'text-red-800' : 'text-[#43543b]')}>
+            {active?.available === false ? 'Out of stock' : preOrder ? 'Pre-order' : active.quantity ? active.quantity + ' in stock' : 'In stock'}
+          </p>
+        ) : null}
+        {description && <p className="mt-3 text-sm leading-relaxed text-stone-700">{description}</p>}
+        {linkedColors.length > 0 && (
+          <fieldset className="mt-4 min-w-0">
+            <legend className="text-xs font-medium">Color <span className="ml-1 text-stone-600">{selectedColor?.label}</span></legend>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {compactColors.map(({ label, url }) => (
+                <ColorSwatch key={url} label={label} selected={url === currentUrl} onClick={() => selectListing(url)} />
+              ))}
+              {!showAllColors && linkedColors.length > compactColors.length && (
+                <button type="button" onClick={() => setShowAllColors(true)} aria-label="Show more colors"
+                  className="size-9 rounded-full bg-[#eee9e0] text-xs">+{linkedColors.length - compactColors.length}</button>
+              )}
+            </div>
+          </fieldset>
+        )}
+        {(initialLoading || loading) && <p role="status" className="mt-3 text-xs text-stone-700">Loading product options…</p>}
+        {failedUrl && failedUrl !== product.url && <p role="status" className="mt-3 text-xs text-red-800">Couldn’t load that color. Choose another color or try it again.</p>}
         {active && (
           <VariantChoices variant={active} variants={variants} names={details.option_names ?? []}
             onSelect={(variant) => { setChosen(variant); setPhotoGroup(null) }} />
         )}
         {coupons.length > 0 && (
           <div className="mt-4 text-sm">
-            <p className="font-medium">Retailer-listed coupon codes</p>
+            <p className="font-medium">Retailer-listed coupons</p>
             <ul className="mt-1.5 flex flex-wrap gap-2">
               {coupons.map((code) => <li key={code} className="rounded bg-[#eee7db] px-2 py-1 font-mono text-xs">{code}</li>)}
             </ul>
-            <p className="mt-1 text-xs text-stone-700">Check eligibility at checkout.</p>
           </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-3 [&>div]:mt-0">
+        <div className="mt-5 flex flex-wrap items-center gap-3 [&>div]:mt-0">
           <a href={shopUrl.href} target="_blank" rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[#2b3424] px-4 py-2 text-sm font-medium text-white hover:bg-[#3c4732]">
+            className="inline-flex min-h-11 grow items-center justify-center gap-2 bg-[#303e29] px-4 py-2 text-sm font-medium text-white hover:bg-[#3c4732]">
             Shop at {product.brand} <span aria-hidden="true">↗</span>
           </a>
-          <SaveProduct accessToken={accessToken} product={product} />
+          {!!galleryImages.length && price != null && (
+            <SaveProduct key={currentUrl} accessToken={accessToken}
+              product={{ ...product, url: currentUrl, name, price, priceFrom, preOrder, image: galleryImages[0] }} />
+          )}
         </div>
-        {policies.length > 0 && (
-          <section aria-labelledby="retailer-policies" className="mt-5 border-t border-stone-300 pt-3">
-            <h3 id="retailer-policies" className="text-sm font-semibold">Retailer policies</h3>
-            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              {policies.map(([label, url]) => (
-                <li key={url}>
-                  <a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label} <span aria-hidden="true">↗</span></a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {details?.summary && <p className="mt-5 text-sm leading-relaxed">{details.summary}</p>}
-        {facts.length > 0 && (
-          <section className="mt-5 border-t border-stone-300 pt-4" aria-labelledby="explore-product-details">
-            <h3 id="explore-product-details" className="mb-3 text-sm font-semibold">Product details</h3>
-            <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm leading-relaxed">
-              {facts.map(([label, value]) => (
-                <div className="contents" key={label}>
-                  <dt className="font-medium">{label}</dt>
-                  <dd className="wrap-anywhere text-stone-700">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        )}
-        {details?.care && (
-          <details className="mt-4 border-t border-stone-300 pt-3 text-sm">
-            <summary className="w-fit cursor-pointer font-medium">Care instructions</summary>
-            <p className="mt-2 leading-relaxed text-stone-700">{details.care}</p>
-          </details>
-        )}
-        {unavailable && product.description && (
-          <details className="mt-4 border-t border-stone-300 pt-3 text-sm">
-            <summary className="w-fit cursor-pointer font-medium">Listing description</summary>
-            <p className="mt-2 leading-relaxed text-stone-700">{product.description}</p>
-          </details>
-        )}
-        {product.matchReason && (
-          <p className="mt-4 border-t border-stone-300 pt-3 text-sm text-stone-700">{product.matchReason}</p>
-        )}
-        {product.fitNote && <p className="mt-3 text-sm text-stone-700">{product.fitNote}</p>}
-        <p className="mt-4 text-xs leading-relaxed text-stone-700">Check the retailer for current price and size availability.</p>
+        <div className="mt-5 border-t border-stone-300">
+          {shipping && (
+            <DetailSection title="Shipping">
+              <p>See the retailer’s delivery estimates, charges, and shipping terms.</p>
+              <a href={shipping} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Read shipping policy ↗</a>
+            </DetailSection>
+          )}
+          {Object.keys(returns).length > 0 && (
+            <DetailSection title="Returns & exchanges">
+              <p>See eligibility, return windows, fees, and how refunds are issued.</p>
+              <ul className="space-y-2">
+                {Object.entries(returns).map(([label, url]) => (
+                  <li key={url}><a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{label} ↗</a></li>
+                ))}
+              </ul>
+            </DetailSection>
+          )}
+          {(facts.length > 0 || details?.care || product.matchReason || product.fitNote) && (
+            <DetailSection title="Product details">
+              {facts.length > 0 && (
+                <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2">
+                  {facts.map(([label, value]) => (
+                    <div className="contents" key={label}>
+                      <dt className="font-medium">{label}</dt>
+                      <dd className="wrap-anywhere">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {details?.care && <p><span className="font-medium">Care</span> {details.care}</p>}
+              {currentUrl === product.url && product.matchReason && <p>{product.matchReason}</p>}
+              {currentUrl === product.url && product.fitNote && <p>{product.fitNote}</p>}
+            </DetailSection>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -16,22 +16,25 @@ class Storefront:
 STOREFRONTS = (
     Storefront(
         "5feet11", "https://www.5feet11.com", re.compile(r"\b5\s*feet\s*11\b", re.I),
-        policies=(("Returns, exchanges & refunds", "/pages/return-policy"),),
+        policies=(("Shipping", "/pages/shipping-policy"), ("Returns, exchanges & refunds", "/pages/return-policy")),
     ),
     Storefront(
         "Bonkers Corner", "https://www.bonkerscorner.com", re.compile(r"\bbonkers(?:\s*corner)?\b", re.I),
-        policies=(("Returns, exchanges & refunds", "/pages/return-exchange-policy"),),
+        policies=(("Shipping", "/policies/shipping-policy"), ("Returns, exchanges & refunds", "/pages/return-exchange-policy")),
     ),
     Storefront(
         "Libas", "https://www.libas.in", re.compile(r"\blibas\b", re.I),
         audience="women",
         discovery_terms=("kurta", "kurti", "suit", "dupatta"),
-        policies=(("Returns & exchanges", "/pages/return-exchange"), ("Refunds", "/pages/refund-policy")),
+        policies=(
+            ("Shipping", "/pages/shipping-policy"), ("Returns & exchanges", "/pages/return-exchange"),
+            ("Refunds", "/pages/refund-policy"),
+        ),
     ),
     Storefront(
         "House of Chikankari", "https://www.houseofchikankari.in", re.compile(r"\bhouse\s+of\s+chikankari\b", re.I),
         discovery_terms=("kurta", "kurti", "suit", "dupatta"),
-        policies=(("Returns, exchanges & refunds", "/pages/return-exchange-policy"),),
+        policies=(("Shipping", "/pages/shipping-delivery-policy"), ("Returns, exchanges & refunds", "/pages/return-exchange-policy")),
     ),
 )
 

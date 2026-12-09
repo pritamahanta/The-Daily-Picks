@@ -1,6 +1,7 @@
 import html
 import json
 import re
+from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -34,6 +35,13 @@ class ProductVariant(BaseModel):
     quantity: int | None = None
     discount: int | None = None
     photo_group: str | None = None
+    image: str | None = None
+    price: float | None = None
+
+
+class LinkedColor(BaseModel):
+    label: str
+    url: str
 
 
 class ProductDetails(BaseModel):
@@ -45,6 +53,9 @@ class ProductDetails(BaseModel):
     variants: list[ProductVariant] = Field(default_factory=list)
     coupons: list[str] = Field(default_factory=list)
     photo_groups: dict[str, list[str]] = Field(default_factory=dict)
+    linked_colors: list[LinkedColor] = Field(default_factory=list)
+    name: str = ""
+    pre_order: bool = False
 
 
 def plain_text(value: str) -> str:
@@ -66,7 +77,7 @@ def product_image_url(raw_url: str, store: Storefront, *, width: int, allow_alia
     store_image = image.netloc in store_hosts and image.path.startswith("/cdn/shop/")
     if image.scheme != "https" or (image.netloc != SHOPIFY_CDN and not store_image):
         return None
-    return urlunsplit((image.scheme, image.netloc, image.path, urlencode({"width": width}), ""))
+    return urlunsplit((image.scheme, host if store_image else image.netloc, image.path, urlencode({"width": width}), ""))
 
 
 class SameStoreRedirect(HTTPRedirectHandler):
@@ -133,6 +144,14 @@ def parse_variants(payload: dict, store: Storefront, images: dict[str, set[str]]
         discount = None
         if type(price) is int and type(compare) is int and 0 < price < compare:
             discount = (compare - price) * 100 // compare or None
+        featured = raw.get("featured_image")
+        src = featured.get("src") if isinstance(featured, dict) else featured
+        image = product_image_url(src, store, width=1000, allow_alias=True) if isinstance(src, str) else None
+        if image:
+            if image in images or len(images) < 30:
+                images.setdefault(image, set())
+                if group:
+                    images[image].add(group)
         variants.append(ProductVariant(
             id=str(identifier) if type(identifier) is int and identifier > 0 else None,
             options=values,
@@ -140,13 +159,9 @@ def parse_variants(payload: dict, store: Storefront, images: dict[str, set[str]]
             quantity=quantity if raw["available"] and type(quantity) is int and quantity > 0 else None,
             discount=discount,
             photo_group=group,
+            image=image,
+            price=price / 100 if type(price) is int and 0 < price < 1_000_000_000 else None,
         ))
-        image = raw.get("featured_image")
-        src = image.get("src") if isinstance(image, dict) else image
-        if isinstance(src, str):
-            url = product_image_url(src, store, width=1000, allow_alias=True)
-            if url in images and group:
-                images[url].add(group)
     return [name for name, _ in names] if variants else [], variants
 
 
@@ -214,8 +229,17 @@ def parse_product_details(payload: dict, store: Storefront) -> ProductDetails:
                 if choices:
                     fields.setdefault(field, ", ".join(list(dict.fromkeys(choices))[:20]))
 
+    title = payload.get("title")
+    tags = payload.get("tags")
+    name = title.strip()[:180] if isinstance(title, str) else ""
+    pre_order = bool(re.search(r"\bpre[ -]?order\b", name, re.IGNORECASE)) or (
+        isinstance(tags, list)
+        and any(isinstance(tag, str) and tag.strip().casefold().replace("-", "").replace(" ", "") == "preorder" for tag in tags)
+    )
     return ProductDetails(
         images=list(images),
+        name=name,
+        pre_order=pre_order,
         summary=readable_excerpt(summary, 440),
         facts={
             key: readable_excerpt(fields[key], 200)
@@ -236,6 +260,80 @@ def parse_product_details(payload: dict, store: Storefront) -> ProductDetails:
     )
 
 
+class ColorLinks(HTMLParser):
+    """Read the consecutive product links under the retailer's All Colours heading."""
+
+    def __init__(self, store: Storefront):
+        super().__init__()
+        self.store = store
+        self.heading = ""
+        self.label = []
+        self.href = None
+        self.reading = False
+        self.finished = False
+        self.links: dict[str, LinkedColor] = {}
+
+    def handle_starttag(self, tag, attrs):
+        if self.finished:
+            return
+        attributes = dict(attrs)
+        if re.fullmatch(r"h[1-6]", tag):
+            if self.reading:
+                self.finished = True
+            self.heading = tag
+            self.label = []
+        elif self.reading and tag == "a":
+            self.href = attributes.get("href") or ""
+            self.label = [attributes.get("aria-label") or attributes.get("title") or ""]
+        elif self.href is not None and tag == "img" and not any(self.label):
+            self.label.append(attributes.get("alt") or "")
+        elif self.reading and self.links and tag in {"input", "select", "summary"}:
+            self.finished = True
+
+    def handle_data(self, data):
+        if self.heading or self.href is not None:
+            self.label.append(data)
+        elif self.reading and self.links and data.strip().strip("×✕+ "):
+            self.finished = True
+
+    def handle_endtag(self, tag):
+        if tag == self.heading:
+            if not self.finished:
+                self.reading = " ".join("".join(self.label).split()).casefold() in {"all colours", "all colors"}
+            self.heading = ""
+        elif tag == "a" and self.href is not None:
+            href, self.href = self.href, None
+            if self.finished:
+                return
+            try:
+                target = urlsplit(href)
+            except ValueError:
+                return
+            host = urlsplit(self.store.origin).netloc
+            if (target.scheme, target.netloc) not in {("", ""), ("https", host)}:
+                return
+            path = re.sub(r"^/collections/[a-z0-9_-]+(?=/products/)", "", target.path).rstrip("/")
+            if not PRODUCT_PATH.fullmatch(path):
+                return
+            label = " ".join(" ".join(dict.fromkeys(self.label)).split())[:85]
+            if label:
+                self.links.setdefault(path, LinkedColor(label=label, url=self.store.origin + path))
+            if len(self.links) >= 30:
+                self.finished = True
+
+
+def fetch_linked_colors(opener, store: Storefront, path: str) -> list[LinkedColor]:
+    request = Request(store.origin + path, headers={"Accept": "text/html"})
+    try:
+        with opener.open(request, timeout=2.5) as response:
+            document = response.read(2_000_000).decode("utf-8", errors="replace")
+        parser = ColorLinks(store)
+        parser.feed(document)
+    except (OSError, ValueError):
+        return []
+    return list(parser.links.values()) if path in parser.links and len(parser.links) > 1 else []
+
+
 def fetch_product_details(store: Storefront, path: str) -> ProductDetails:
     request = Request(f"{store.origin}{path}.js", headers={"Accept": "application/json"})
     opener = build_opener(SameStoreRedirect())
@@ -246,4 +344,7 @@ def fetch_product_details(store: Storefront, path: str) -> ProductDetails:
     product = json.loads(raw)
     if not isinstance(product, dict) or product.get("handle") != path.rsplit("/", 1)[-1]:
         raise ValueError("Unexpected product response")
-    return parse_product_details(product, store)
+    details = parse_product_details(product, store)
+    if store.name == "5feet11" and "Color" not in details.option_names:
+        details.linked_colors = fetch_linked_colors(opener, store, path)
+    return details
