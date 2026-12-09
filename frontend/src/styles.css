@@ -106,7 +106,35 @@
     background: rgb(30 26 22 / 66%);
   }
 
-  body:has(.explore-dialog[open]) {
+  .explore-drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    margin: 0;
+    width: min(100%, 23rem);
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    @apply bg-[#fffcf6] text-[#24201c] shadow-xl;
+  }
+
+  .explore-drawer::backdrop {
+    background: rgb(30 26 22 / 50%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .explore-drawer[open] {
+      animation: explore-drawer-enter 180ms ease-out;
+    }
+
+    @keyframes explore-drawer-enter {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(0); }
+    }
+  }
+
+  body:has(.explore-dialog[open], .explore-drawer[open]) {
     overflow: hidden;
   }
 }

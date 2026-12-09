@@ -8,7 +8,7 @@ const preferenceFields = [
   { key: 'styles', label: 'Styles' },
 ]
 
-export default function PreferencesPanel({ accessToken }) {
+export default function PreferencesPanel({ accessToken, onSaved }) {
   const [settings, setSettings] = useState(null)
   const [budget, setBudget] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -68,6 +68,7 @@ export default function PreferencesPanel({ accessToken }) {
       const profile = await response.json()
       setSettings((current) => ({ ...current, profile }))
       setNotice({ success: true })
+      onSaved?.()
     } catch {
       setNotice({ error: 'Could not save your preferences. Try again.' })
     } finally {
@@ -86,9 +87,6 @@ export default function PreferencesPanel({ accessToken }) {
 
   return (
     <form onSubmit={submit} className="max-w-2xl" aria-busy={saving}>
-      <p className="mb-6 text-sm text-stone-700">
-        These optional preferences help Explore rank products from your stores. Details you enter in a search take priority.
-      </p>
       <fieldset disabled={saving} className="grid gap-5 disabled:opacity-70">
         <legend className="sr-only">Shopping preferences</legend>
         <label className="grid max-w-xs gap-1 text-sm font-medium">
@@ -116,7 +114,7 @@ export default function PreferencesPanel({ accessToken }) {
       </fieldset>
       {notice?.error && <p role="alert" className="mt-3 text-sm text-red-800">{notice.error}</p>}
       {notice?.success && (
-        <p role="status" className="mt-3 text-sm">Preferences saved. <a href="#/explore" className="underline underline-offset-4">Go to Explore</a></p>
+        <p role="status" className="mt-3 text-sm">Preferences saved.</p>
       )}
     </form>
   )

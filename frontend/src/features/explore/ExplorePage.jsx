@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import ExploreResults from './ExploreResults.jsx'
 
-export default function ExplorePage({ headingRef, query, accessToken }) {
+export default function ExplorePage({ headingRef, query, accessToken, openFilters = false }) {
   const term = query.get('q')?.trim().slice(0, 120)
   const destination = term ? '#/explore?' + new URLSearchParams({ q: term }) : '#/explore'
 
@@ -15,16 +15,9 @@ export default function ExplorePage({ headingRef, query, accessToken }) {
         <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="font-serif text-5xl leading-none tracking-tight sm:text-7xl">
           Explore
         </h1>
-        {accessToken && (
-          <div className="flex flex-wrap gap-4 text-sm">
-            <a href="#/saved" className="underline underline-offset-4">Saved items</a>
-            <a href="#/stores" className="underline underline-offset-4">My Stores</a>
-            <a href="#/preferences" className="underline underline-offset-4">Shopping preferences</a>
-          </div>
-        )}
       </div>
       {accessToken ? (
-        <ExploreResults key={term ? `search:${term}` : 'feed'} term={term} accessToken={accessToken} />
+        <ExploreResults key={term ? `search:${term}` : 'feed'} term={term} accessToken={accessToken} openFilters={openFilters} />
       ) : (
         <div className="rounded-md bg-[#eee8de] px-5 py-6 text-sm">
           <p>Sign in to discover products from your saved stores.</p>

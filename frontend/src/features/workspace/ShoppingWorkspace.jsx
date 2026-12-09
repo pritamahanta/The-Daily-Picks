@@ -4,7 +4,6 @@ import SavedProductsPanel from '../collections/SavedProductsPanel.jsx'
 import ExplorePage from '../explore/ExplorePage.jsx'
 import HomeFooter from '../home/HomeFooter.jsx'
 import HomeHero from '../home/HomeHero.jsx'
-import PreferencesPanel from '../preferences/PreferencesPanel.jsx'
 import MonthlySpending from '../purchases/MonthlySpending.jsx'
 import PurchasesPanel from '../purchases/PurchasesPanel.jsx'
 import ConnectionsPanel from '../gmail/ConnectionsPanel.jsx'
@@ -25,7 +24,6 @@ const pages = [
   { href: '#/connections', label: 'Connections' },
   { href: '#/connections/gmail', label: 'Gmail', parent: '#/connections' },
   { href: '#/stores', label: 'My Stores', parent: '#/explore' },
-  { href: '#/preferences', label: 'Preferences', parent: '#/explore' },
   { href: '#/saved', label: 'Saved items', parent: '#/explore' },
 ]
 
@@ -40,6 +38,7 @@ function resolvePath(path, view) {
   if (path === '#/receipts') return '#/orders'
   if (path === '#/overview') return '#/history'
   if (path === '#/collections') return '#/saved'
+  if (path === '#/preferences') return '#/explore'
   return path
 }
 
@@ -102,7 +101,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           </nav>
         </main>
       ) : page.href === '#/explore' ? (
-        <ExplorePage headingRef={heading} query={query} accessToken={accessToken} />
+        <ExplorePage headingRef={heading} query={query} accessToken={accessToken} openFilters={path === '#/preferences'} />
       ) : (
         <main className="mx-auto w-full min-w-0 max-w-5xl px-4 py-8 sm:px-10 sm:py-12" aria-labelledby="page-heading">
           {page.href === '#/connections/gmail' && (
@@ -126,7 +125,6 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
           )}
           {page.href === '#/stores' && <StoresPanel accessToken={accessToken} />}
           {page.href === '#/saved' && <SavedProductsPanel accessToken={accessToken} />}
-          {page.href === '#/preferences' && <PreferencesPanel accessToken={accessToken} />}
           {page.href === '#/connections' && <ConnectionsPanel />}
           {page.href === '#/connections/gmail' && <ConnectionsPanel gmail accessToken={accessToken} />}
           {page.href === '#/ask' && <div className="max-w-2xl"><AskPanel accessToken={accessToken} /></div>}

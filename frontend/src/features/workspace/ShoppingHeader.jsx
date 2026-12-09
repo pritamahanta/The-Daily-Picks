@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 const iconPaths = {
   search: 'M20 20l-4.3-4.3M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
   saved: 'M20.6 5.7a4.8 4.8 0 0 0-6.8 0L12 7.5l-1.8-1.8a4.8 4.8 0 0 0-6.8 6.8L12 21l8.6-8.5a4.8 4.8 0 0 0 0-6.8Z',
+  stores: 'M3 10l2-5h14l2 5M3 10v2a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0v-2H3Zm2 5v5h14v-5M10 20v-4h4v4',
   connections: 'M9 8V3m6 5V3M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5',
   signOut: 'M10 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2m4 1 4 4-4 4m4-4H8',
 }
@@ -75,6 +76,10 @@ export default function ShoppingHeader({ links, active, currentPage = active, ov
               <a href="#/saved" className="shopping-icon" aria-label="Saved items" title="Saved items"
                 aria-current={currentPage === '#/saved' ? 'page' : undefined}>
                 <HeaderIcon name="saved" />
+              </a>
+              <a href="#/stores" className="shopping-icon" aria-label="My Stores" title="My Stores"
+                aria-current={currentPage === '#/stores' ? 'page' : undefined}>
+                <HeaderIcon name="stores" />
               </a>
               <a href="#/connections" className="shopping-icon" aria-label="Connections" title="Connections"
                 aria-current={active === '#/connections' ? 'page' : undefined}>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
+import ExploreFilters from './ExploreFilters.jsx'
 import ExploreProductDetails from './ExploreProductDetails.jsx'
 
 function cardTitle(product) {
@@ -93,8 +94,7 @@ function ProductTile({ product, index, onSelect }) {
   )
 }
 
-export default function ExploreResults({ term, accessToken }) {
-  const [category, setCategory] = useState('')
+export default function ExploreResults({ term, accessToken, openFilters }) {
   const [brand, setBrand] = useState('')
   const [order, setOrder] = useState('relevance')
   const [selected, setSelected] = useState(null)
@@ -102,6 +102,7 @@ export default function ExploreResults({ term, accessToken }) {
   const [attempt, setAttempt] = useState(0)
   const [feedLimit, setFeedLimit] = useState(feedPageSize)
   const dialog = useRef(null)
+  const sentinel = useRef(null)
   const isFeed = !term
 
   useEffect(() => {
@@ -155,9 +156,46 @@ export default function ExploreResults({ term, accessToken }) {
     setAttempt((count) => count + 1)
   }
 
+  const scopeMessage = scopeMessages[result?.scope]
+  const searched = result?.searchedStores ?? []
+  const unavailable = result?.unavailableStores ?? []
+  const storeLinks = (result?.webListings ?? []).map((item) => ({ ...item, external: true }))
+  const catalogProducts = result?.products ?? []
+  const candidates = isFeed
+    ? interleaveProducts([...storeLinks, ...catalogProducts], (product) => product.brand)
+    : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
+  const brands = [...new Set([brand, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
+  const products = brand ? candidates.filter((product) => product.brand === brand) : candidates
+  if (order === 'lowest-price') {
+    products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
+  }
+
+  const visibleProducts = isFeed ? products.slice(0, feedLimit) : products
+  const hasMore = isFeed && visibleProducts.length < products.length
+
+  useEffect(() => {
+    if (!hasMore || !sentinel.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        observer.disconnect()
+        setFeedLimit((limit) => limit + feedPageSize)
+      }
+    }, { rootMargin: '200px 0px' })
+    observer.observe(sentinel.current)
+    return () => observer.disconnect()
+  }, [hasMore, feedLimit, brand, order])
+
+  const filters = (
+    <ExploreFilters accessToken={accessToken} stores={brands} unavailable={unavailable} brand={brand} order={order}
+      onBrandChange={(value) => { setBrand(value); setFeedLimit(feedPageSize) }}
+      onOrderChange={(value) => { setOrder(value); setFeedLimit(feedPageSize) }}
+      onPreferencesSaved={retrySearch} openByDefault={openFilters} />
+  )
+
   if (!result) {
     return (
       <>
+        {filters}
         <p role="status" className="mb-4 text-sm text-stone-700">
           {isFeed ? 'Loading picks from your stores…' : 'Searching your stores…'}
         </p>
@@ -172,38 +210,16 @@ export default function ExploreResults({ term, accessToken }) {
       </>
     )
   }
-  const scopeMessage = scopeMessages[result.scope]
-  const searched = result.searchedStores ?? []
-  const unavailable = result.unavailableStores ?? []
-  const storeLinks = (result.webListings ?? []).map((item) => ({ ...item, external: true }))
-  const catalogProducts = result.products ?? []
-  const candidates = isFeed
-    ? interleaveProducts([...storeLinks, ...catalogProducts], (product) => product.brand)
-    : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
-  const categories = [...new Set([category, ...candidates.map((product) => product.category)].filter(Boolean))].sort()
-  const brands = [...new Set([brand, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
-  const products = candidates.filter((product) => (
-    (!category || category === product.category) && (!brand || brand === product.brand)
-  ))
-  if (order === 'lowest-price') {
-    products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
-  }
-
-  const visibleProducts = isFeed ? products.slice(0, feedLimit) : products
 
   return (
     <>
+      {filters}
       {isFeed && candidates.length > 0 && (
         <h2 className="mb-4 font-serif text-2xl tracking-tight">From your stores</h2>
       )}
-      {!isFeed && searched.length > 0 && (
-        <p className="mb-4 text-sm text-stone-700">
-          Searched your stores · {searched.join(', ')}
-        </p>
-      )}
       {(result.error || unavailable.length > 0) && (
         <p role="status" className="mb-4 text-sm text-stone-700">
-          {result.error ? 'Your stores couldn’t be loaded right now.' : `Couldn’t load ${unavailable.join(', ')}.`}{' '}
+          {result.error ? 'Your stores couldn’t be loaded right now.' : 'Some stores couldn’t be loaded.'}{' '}
           <button type="button" className="cursor-pointer underline underline-offset-4" onClick={retrySearch}>Try again</button>
         </p>
       )}
@@ -211,32 +227,9 @@ export default function ExploreResults({ term, accessToken }) {
         <p className="mb-4 text-sm text-stone-700">Stores without product prices are excluded from this budget search.</p>
       )}
       {!isFeed && candidates.length > 0 && (
-        <div className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3 border-y border-stone-300 py-3">
-          <div className="grid gap-1 text-xs font-medium">
-            <label htmlFor="explore-category">Category</label>
-            <select id="explore-category" className="explore-filter" value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="">All categories</option>
-              {categories.map((option) => <option key={option}>{option}</option>)}
-            </select>
-          </div>
-          <div className="grid gap-1 text-xs font-medium">
-            <label htmlFor="explore-brand">Store</label>
-            <select id="explore-brand" className="explore-filter" value={brand} onChange={(event) => setBrand(event.target.value)}>
-              <option value="">All stores</option>
-              {brands.map((option) => <option key={option}>{option}</option>)}
-            </select>
-          </div>
-          <div className="grid gap-1 text-xs font-medium">
-            <label htmlFor="explore-sort">Sort by</label>
-            <select id="explore-sort" className="explore-filter" value={order} onChange={(event) => setOrder(event.target.value)}>
-              <option value="relevance">Relevance</option>
-              <option value="lowest-price">Lowest listed price</option>
-            </select>
-          </div>
-          <p role="status" className="min-w-0 basis-full wrap-anywhere text-sm text-stone-700 sm:ms-auto sm:basis-auto sm:pb-2">
-            {products.length} {products.length === 1 ? 'product' : 'products'} for “{term}”
-          </p>
-        </div>
+        <p className="mb-4 text-sm text-stone-700">
+          {products.length} {products.length === 1 ? 'product' : 'products'} for “{term}”
+        </p>
       )}
       {products.length > 0 ? (
         <ProductGrid label={isFeed ? 'Discovery picks' : 'Search results'}>
@@ -254,23 +247,15 @@ export default function ExploreResults({ term, accessToken }) {
               : 'Enter a product name to search your stores.')}
           </p>
           <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-            {(category || brand) && (
+            {brand && (
               <button type="button" className="min-h-9 cursor-pointer underline underline-offset-4"
-                onClick={() => { setCategory(''); setBrand('') }}>Clear filters</button>
+                onClick={() => { setBrand(''); setFeedLimit(feedPageSize) }}>Clear filters</button>
             )}
-            <a href="#/stores" className="inline-flex min-h-9 items-center underline underline-offset-4">Open My Stores</a>
             {!isFeed && <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>}
           </div>
         </div>
       )}
-      {isFeed && visibleProducts.length < products.length && (
-        <div className="mt-6 flex justify-center">
-          <button type="button" className="min-h-11 rounded-full border border-stone-400 px-5 text-sm hover:bg-stone-200"
-            onClick={() => setFeedLimit((limit) => limit + feedPageSize)}>
-            Show more products
-          </button>
-        </div>
-      )}
+      {hasMore && <div ref={sentinel} className="h-px" aria-hidden="true" />}
       <dialog
         ref={dialog}
         onClose={() => setSelected(null)}
