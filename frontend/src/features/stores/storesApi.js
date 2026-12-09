@@ -33,3 +33,14 @@ export function removeStore(accessToken, storeId) {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
 }
+
+export function removeStores(accessToken, storeIds) {
+  return fetch(`${storesUrl}/remove`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ store_ids: storeIds }),
+  })
+}

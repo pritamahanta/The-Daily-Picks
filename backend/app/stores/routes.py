@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, ConfigDict, HttpUrl, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -146,17 +146,34 @@ def update_store(
         raise
 
 
+class RemoveStoresRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    store_ids: Annotated[list[UUID], Field(min_length=1, max_length=20)]
+
+
+def remove_stores_for_user(user_id: UUID, store_ids: list[UUID]) -> list[UUID]:
+    statement = (
+        delete(SavedStore)
+        .where(SavedStore.user_id == user_id, SavedStore.id.in_(store_ids))
+        .returning(SavedStore.id)
+    )
+    with Session(get_engine()) as session, session.begin():
+        return list(session.scalars(statement))
+
+
+@router.post("/remove")
+def remove_stores(
+    payload: RemoveStoresRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> list[UUID]:
+    return remove_stores_for_user(current_user.id, payload.store_ids)
+
+
 @router.delete("/{store_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_store(
     store_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> Response:
-    statement = (
-        delete(SavedStore)
-        .where(SavedStore.id == store_id, SavedStore.user_id == current_user.id)
-        .returning(SavedStore.id)
-    )
-    with Session(get_engine()) as session, session.begin():
-        if session.scalar(statement) is None:
-            raise HTTPException(status_code=404, detail="Saved store not found")
+    if not remove_stores_for_user(current_user.id, [store_id]):
+        raise HTTPException(status_code=404, detail="Saved store not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

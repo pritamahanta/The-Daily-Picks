@@ -14,6 +14,7 @@ from app.assistant.imported_orders import ImportedOrderLookup, answer_imported_o
 from app.assistant.progress import STREAM_TYPE, ReportProgress, ignore_progress, stream_ask
 from app.assistant.provider import load_assistant_provider
 from app.assistant.store_actions import is_store_add_request
+from app.assistant.store_removal import is_store_remove_request
 from app.current_user import CurrentUser, get_current_user
 
 
@@ -92,9 +93,10 @@ def ask_assistant(
 def run_ask(payload: OrderQuestion, user_id: UUID, report: ReportProgress = ignore_progress) -> OrderAnswer:
     report("Reading your request…")
     store_add = is_store_add_request(payload.question)
-    local_answer = None if store_add else answer_imported_order_question(user_id, payload.question)
-    if local_answer is not None:
-        return local_answer
+    if not (store_add or is_store_remove_request(payload.question)):
+        local_answer = answer_imported_order_question(user_id, payload.question)
+        if local_answer is not None:
+            return local_answer
 
     configuration = load_assistant_provider()
     if configuration is None:

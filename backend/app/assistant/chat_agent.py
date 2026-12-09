@@ -4,6 +4,7 @@ from uuid import UUID
 from openai import OpenAI
 
 from app.assistant.agent import (
+    ASK_TOOLS,
     INSTRUCTIONS,
     MAX_TOOL_CALLS,
     AssistantRunError,
@@ -19,7 +20,8 @@ from app.assistant.store_actions import (
     is_store_add_request,
     select_store,
 )
-from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
+from app.assistant.store_removal import PREPARE_STORE_REMOVAL_TOOL, prepare_store_removal
+from app.assistant.tools import DeliveryEmailDraft, call_tool
 
 
 *CHAT_TOOLS, CHAT_FIND_STORE_TOOL, CHAT_SELECT_STORE_TOOL = [
@@ -31,7 +33,7 @@ from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
             "parameters": tool["parameters"],
         },
     }
-    for tool in [*TOOLS, FIND_STORE_TOOL, SELECT_STORE_TOOL]
+    for tool in [*ASK_TOOLS, FIND_STORE_TOOL, SELECT_STORE_TOOL]
 ]
 
 
@@ -109,6 +111,9 @@ def answer_chat_question(
                     return OrderAnswer(answer=action.answer, store_proposal=action.store_proposal)
                 else:
                     raise AssistantRunError("unexpected_store_tool")
+            elif call.function.name == PREPARE_STORE_REMOVAL_TOOL["name"]:
+                action = prepare_store_removal(user_id, question, call.function.arguments)
+                return OrderAnswer.with_store_removal(action)
             else:
                 output = call_tool(user_id, call.function.name, call.function.arguments)
             if isinstance(output, DeliveryEmailDraft):

@@ -15,6 +15,7 @@ ReportProgress = Callable[[str], None]
 
 TOOL_PROGRESS = {
     "read_my_stores": "Checking your saved stores…",
+    "prepare_store_removal": "Matching the stores you want to remove…",
     "list_orders": "Checking your orders…",
     "search_purchases": "Looking up your purchase…",
     "get_shipments": "Checking shipment updates…",
