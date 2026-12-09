@@ -1,12 +1,11 @@
 import asyncio
-import html
 import json
 import re
 from decimal import Decimal
 from itertools import zip_longest
 from typing import Annotated, Literal
 from uuid import UUID
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -19,6 +18,7 @@ from app.collections.history import popular_product_urls
 from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.explore.keyword_matching import has_styles, is_style, padded_words
+from app.explore.product_details import PRODUCT_PATH, ProductDetails, fetch_product_details, plain_text, product_image_url
 from app.explore.search_agent import FIT_OPTIONS, rank_discovery, run_search_agent
 from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
@@ -26,7 +26,6 @@ from app.stores.models import SavedStore
 
 router = APIRouter(prefix="/api/explore", tags=["explore"])
 
-SHOPIFY_CDN = "cdn.shopify.com"
 RESULT_LIMIT = 10
 AGENT_BATCH_LIMIT = 16
 DISCOVERY_LIMIT = 32
@@ -119,10 +118,6 @@ def parse_query(query: str) -> tuple[list[str], list[str], Decimal | None, bool]
     return required, fit, limit, strict
 
 
-def plain_text(value: str) -> str:
-    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", value)).split())
-
-
 def category_for(title_words: set[str]) -> str:
     if title_words & {"kurta", "kurti"}:
         return "Kurtas & kurtis"
@@ -159,19 +154,13 @@ def normalize_product(
         return None
 
     link = urlsplit(raw_url)
-    image = urlsplit(raw_image)
     host = urlsplit(storefront.origin).netloc
     if (link.scheme, link.netloc) not in {("", ""), ("https", host)}:
         return None
     if not re.fullmatch(r"/products/[a-z0-9][a-z0-9_-]*/?", link.path):
         return None
-    if not image.scheme:
-        if image.netloc in {host, SHOPIFY_CDN}:
-            image = image._replace(scheme="https")
-        elif not image.netloc and image.path.startswith("/cdn/shop/"):
-            image = image._replace(scheme="https", netloc=host)
-    store_image = image.netloc == host and image.path.startswith("/cdn/shop/")
-    if image.scheme != "https" or (image.netloc != SHOPIFY_CDN and not store_image):
+    image = product_image_url(raw_image, storefront, width=640)
+    if image is None:
         return None
 
     price = item.get("price_min", item.get("price"))
@@ -205,7 +194,7 @@ def normalize_product(
         priceFrom=minimum != maximum,
         preOrder=pre_order,
         fitNote=f"Listing does not confirm: {', '.join(missing_fit)}." if missing_fit else "",
-        image=urlunsplit((image.scheme, image.netloc, image.path, urlencode({"width": 640}), "")),
+        image=image,
         ratio=0.75,
         url=storefront.origin + link.path.rstrip("/"),
     )
@@ -288,6 +277,28 @@ async def search_live(
         searchedStores=searched,
         unavailableStores=unavailable,
     )
+
+
+@router.get("/product", response_model=ProductDetails)
+def product_details(
+    response: Response,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    url: str = Query(min_length=1, max_length=512),
+) -> ProductDetails:
+    store = catalog_for_url(url)
+    if store is None:
+        raise HTTPException(status_code=404, detail="Product is unavailable.")
+    link = urlsplit(url)
+    path = link.path.rstrip("/")
+    if link.scheme != "https" or link.netloc != urlsplit(store.origin).netloc or not PRODUCT_PATH.fullmatch(path):
+        raise HTTPException(status_code=404, detail="Product is unavailable.")
+    if not any(catalog_for_url(saved_url) == store for saved_url in saved_store_urls(current_user.id)):
+        raise HTTPException(status_code=404, detail="Product is unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return fetch_product_details(store, path)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=502, detail="Product details are temporarily unavailable.") from None
 
 
 @router.get("/search", response_model=SearchResults)

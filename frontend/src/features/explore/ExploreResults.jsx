@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
-import SaveProduct from '../collections/SaveProduct.jsx'
+import ExploreProductDetails from './ExploreProductDetails.jsx'
 
-const rupees = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-})
+function cardTitle(product) {
+  const brandNames = product.brand === 'House of Chikankari' ? [product.brand, 'HOC'] : [product.brand]
+  const prefix = brandNames.find((brand) => product.name.toLowerCase().startsWith(brand.toLowerCase() + ' '))
+  const name = prefix ? product.name.slice(prefix.length).trimStart() : product.name
+  return name.replace(/\s*\(pre[- ]?order\)\s*$/i, '').trim() || product.name
+}
 
 const scopeMessages = {
   no_stores: 'Save a searchable store to see its products here.',
@@ -144,20 +144,14 @@ export default function ExploreResults({ term, accessToken }) {
           {products.map((product, index) => (
             <li key={product.url} className="mb-5 break-inside-avoid md:mb-7">
               <button type="button" className="group block w-full cursor-pointer rounded-sm text-left"
-                onClick={() => setSelected(product)} aria-haspopup="dialog">
+                onClick={() => setSelected(product)} aria-haspopup="dialog" aria-label={product.name}>
                 <span className="block overflow-hidden rounded-xl bg-[#eae4d9]"
                   style={{ aspectRatio: isFeed ? feedRatios[index % feedRatios.length] : product.ratio }}>
                   <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer"
                     className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
                 </span>
-                <span className="mt-2 block wrap-anywhere text-sm font-semibold leading-snug group-hover:underline md:text-base">{product.name}</span>
-                <span className="mt-1 flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs leading-snug text-stone-700 md:text-sm">
-                  <span>{product.brand}</span>
-                  <span>{product.priceFrom ? 'From ' : ''}{rupees.format(product.price)}</span>
-                </span>
-                {product.preOrder && <span className="mt-1 block text-xs text-stone-700">Pre-order</span>}
-                {isFeed && product.popular && <span className="mt-1 block text-xs text-[#43543b]">Popular with shoppers</span>}
-                {product.fitNote && <span className="mt-1 block text-xs text-stone-700">{product.fitNote}</span>}
+                <span className="mt-1.5 block truncate px-0.5 font-sans text-[13px] font-medium leading-snug tracking-[-0.01em]"
+                  title={product.name}>{cardTitle(product)}</span>
               </button>
             </li>
           ))}
@@ -185,37 +179,7 @@ export default function ExploreResults({ term, accessToken }) {
         aria-labelledby="explore-product-name"
         className="explore-dialog"
       >
-        {selected && (
-          <div className="relative grid sm:grid-cols-2">
-            <form method="dialog" className="absolute right-3 top-3">
-              <button type="submit" className="min-h-11 cursor-pointer rounded-full border border-stone-300 bg-[#fffcf6] px-4 text-sm font-medium">Close</button>
-            </form>
-            <div className="bg-[#eae4d9]">
-              <img src={selected.image} alt={selected.name} referrerPolicy="no-referrer" className="mx-auto block max-h-[46svh] w-full object-contain sm:max-h-[72svh]" />
-            </div>
-            <div className="self-center px-5 py-6 sm:px-8 sm:py-16">
-              <p className="wrap-anywhere text-sm font-medium text-stone-700">{selected.brand}</p>
-              <h2 id="explore-product-name" className="mt-2 wrap-anywhere font-serif text-3xl leading-tight tracking-tight">{selected.name}</h2>
-              {selected.description && <p className="mt-3 text-sm leading-relaxed">{selected.description}</p>}
-              {selected.matchReason && <p className="mt-3 text-sm text-stone-700">{selected.matchReason}</p>}
-              {selected.price && <p className="mt-4 text-lg font-semibold">{selected.priceFrom ? 'From ' : ''}{rupees.format(selected.price)}</p>}
-              {selected.preOrder && <p className="mt-2 text-sm">Pre-order</p>}
-              {selected.fitNote && <p className="mt-2 text-sm">{selected.fitNote}</p>}
-              <p className="mt-3 text-xs leading-relaxed text-stone-700">
-                Check the retailer for current price, sizes, and availability.
-              </p>
-              <a
-                href={selected.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-sm bg-[#2b3424] px-4 py-2 text-sm font-medium text-white hover:bg-[#3c4732]"
-              >
-                Shop at {selected.brand} <span aria-hidden="true">↗</span>
-              </a>
-              <SaveProduct key={selected.url} accessToken={accessToken} product={selected} />
-            </div>
-          </div>
-        )}
+        {selected && <ExploreProductDetails key={selected.url} product={selected} accessToken={accessToken} />}
       </dialog>
     </>
   )

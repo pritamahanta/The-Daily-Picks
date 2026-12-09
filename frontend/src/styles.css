@@ -63,7 +63,7 @@
   }
 
   .explore-dialog {
-    @apply m-auto max-h-[90svh] w-[calc(100%-2rem)] max-w-3xl overflow-auto rounded-lg bg-[#fffcf6] text-[#24201c];
+    @apply m-auto max-h-[90svh] w-[calc(100%-2rem)] max-w-5xl overflow-auto rounded-xl bg-[#fffcf6] text-[#24201c];
   }
 
   .explore-dialog::backdrop {
