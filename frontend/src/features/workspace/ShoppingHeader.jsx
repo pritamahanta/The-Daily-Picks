@@ -1,6 +1,22 @@
 import { useEffect, useState } from 'react'
 
-export default function ShoppingHeader({ links, active, overlay = false, onSignOut, searchTerm = '' }) {
+const iconPaths = {
+  search: 'M20 20l-4.3-4.3M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
+  saved: 'M20.6 5.7a4.8 4.8 0 0 0-6.8 0L12 7.5l-1.8-1.8a4.8 4.8 0 0 0-6.8 6.8L12 21l8.6-8.5a4.8 4.8 0 0 0 0-6.8Z',
+  connections: 'M9 8V3m6 5V3M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5',
+  signOut: 'M10 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2m4 1 4 4-4 4m4-4H8',
+}
+
+function HeaderIcon({ name }) {
+  return (
+    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className="size-[19px]"
+      fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <path d={iconPaths[name]} />
+    </svg>
+  )
+}
+
+export default function ShoppingHeader({ links, active, currentPage = active, overlay = false, onSignOut, searchTerm = '' }) {
   const [scrolled, setScrolled] = useState(false)
   const [searchText, setSearchText] = useState(searchTerm)
 
@@ -26,19 +42,25 @@ export default function ShoppingHeader({ links, active, overlay = false, onSignO
 
   return (
     <header className="shopping-header" data-home={overlay} data-overlay={overlay && !scrolled}>
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-5 px-4 sm:px-10">
-        <nav aria-label="Shopping" className="flex min-w-0 flex-wrap gap-x-4 sm:gap-x-6">
+      <div className="shopping-header-inner mx-auto w-full max-w-7xl px-4 sm:px-8">
+        <nav aria-label="Shopping" className="shopping-nav flex min-w-0 flex-wrap justify-center gap-x-4 lg:justify-start">
           {links.map(({ href, label }) => (
             <a key={href} href={href} aria-current={active === href ? 'page' : undefined}
-              className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline aria-[current=page]:underline">
+              className="inline-flex min-h-9 items-center text-xs font-semibold underline-offset-4 hover:underline aria-[current=page]:underline">
               {label}
             </a>
           ))}
         </nav>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4">
-          <form role="search" onSubmit={search} className="flex max-w-full items-center gap-2">
+        <a href="#/" className="shopping-wordmark px-1 py-1 text-3xl leading-none tracking-tight sm:text-[2.1rem]">
+          The Daily Picks
+        </a>
+        <div className="shopping-tools flex min-w-0 items-center justify-between gap-1.5 lg:justify-end">
+          <form role="search" onSubmit={search} className="shopping-search flex min-w-0 grow items-center lg:max-w-48">
+            <button type="submit" className="shopping-icon shrink-0" aria-label="Search" title="Search">
+              <HeaderIcon name="search" />
+            </button>
             <input
-              className="shopping-search"
+              className="min-h-10 min-w-0 grow bg-transparent pr-2 text-xs outline-none placeholder:text-[#363534]"
               type="search"
               name="q"
               aria-label="Search clothing"
@@ -47,15 +69,20 @@ export default function ShoppingHeader({ links, active, overlay = false, onSignO
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
             />
-            <button type="submit" className="min-h-11 text-sm underline-offset-4 hover:underline">Search</button>
           </form>
           {onSignOut && (
-            <div className="ml-auto flex items-center gap-4">
-              <a href="#/connections" aria-current={active === '#/connections' ? 'page' : undefined}
-                className="inline-flex min-h-9 items-center rounded-md border border-current px-3 text-sm font-medium underline-offset-4 hover:underline aria-[current=page]:underline">
-                Connections
+            <div className="flex shrink-0 items-center">
+              <a href="#/saved" className="shopping-icon" aria-label="Saved items" title="Saved items"
+                aria-current={currentPage === '#/saved' ? 'page' : undefined}>
+                <HeaderIcon name="saved" />
               </a>
-              <button type="button" onClick={onSignOut} className="min-h-11 text-sm underline-offset-4 hover:underline">Sign out</button>
+              <a href="#/connections" className="shopping-icon" aria-label="Connections" title="Connections"
+                aria-current={active === '#/connections' ? 'page' : undefined}>
+                <HeaderIcon name="connections" />
+              </a>
+              <button type="button" onClick={onSignOut} className="shopping-icon" aria-label="Sign out" title="Sign out">
+                <HeaderIcon name="signOut" />
+              </button>
             </div>
           )}
         </div>

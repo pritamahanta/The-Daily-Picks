@@ -83,6 +83,7 @@ export default function ShoppingWorkspace({ session, onSignOut }) {
       <ShoppingHeader
         links={primaryPages}
         active={page.parent ?? page.href}
+        currentPage={page.href}
         overlay={home}
         onSignOut={onSignOut}
         searchTerm={page.href === '#/explore' ? query.get('q')?.trim().slice(0, 120) : undefined}

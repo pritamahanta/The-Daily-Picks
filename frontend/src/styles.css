@@ -46,12 +46,47 @@
     background-image: linear-gradient(180deg, rgb(20 15 11 / 54%), transparent);
   }
 
-  .shopping-search {
-    @apply my-1 min-h-9 w-40 max-w-full min-w-0 border border-stone-400 px-2 text-sm placeholder:text-stone-600;
+  .shopping-header-inner {
+    display: grid;
+    grid-template-areas: "brand" "nav" "tools";
+    align-items: center;
+    font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
   }
 
-  .shopping-header[data-overlay="true"] .shopping-search {
-    @apply border-white/55 bg-black/20 placeholder:text-white;
+  .shopping-nav { grid-area: nav; }
+
+  .shopping-wordmark {
+    grid-area: brand;
+    justify-self: center;
+    white-space: nowrap;
+    font-family: "Caveat Brush", "Segoe Print", cursive;
+  }
+
+  .shopping-tools { grid-area: tools; }
+
+  @media (min-width: 48rem) {
+    .shopping-header-inner {
+      grid-template-areas: "brand brand" "nav tools";
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 1rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .shopping-header-inner {
+      grid-template-areas: "nav brand tools";
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      min-height: 3.75rem;
+    }
+  }
+
+  .shopping-search {
+    @apply my-1 bg-[#b8b7b5] text-[#24201c] focus-within:ring-2 focus-within:ring-current;
+    text-shadow: none;
+  }
+
+  .shopping-icon {
+    @apply inline-flex size-11 items-center justify-center rounded-md hover:bg-current/10 aria-[current=page]:bg-current/10;
   }
 
   .shopping-header[data-overlay="true"] :focus-visible {
