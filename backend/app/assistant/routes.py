@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.assistant.agent import AssistantRunError, OrderAnswer, answer_order_question
 from app.assistant.chat_agent import answer_chat_question
-from app.assistant.imported_orders import ImportedOrderLookup, lookup_imported_order
+from app.assistant.imported_orders import ImportedOrderLookup, answer_imported_order_question, lookup_imported_order
 from app.assistant.provider import load_assistant_provider
 from app.current_user import CurrentUser, get_current_user
 
@@ -79,6 +79,11 @@ def ask_assistant(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     response: Response,
 ) -> OrderAnswer:
+    local_answer = answer_imported_order_question(current_user.id, payload.question)
+    if local_answer is not None:
+        response.headers["Cache-Control"] = "no-store"
+        return local_answer
+
     configuration = load_assistant_provider()
     if configuration is None:
         logger.warning("Order assistant has an invalid ASSISTANT_PROVIDER setting")

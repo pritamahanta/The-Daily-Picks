@@ -82,7 +82,7 @@ def answer_chat_question(
         for call in calls:
             output = call_tool(user_id, call.function.name, call.function.arguments)
             if isinstance(output, DeliveryEmailDraft):
-                return OrderAnswer.with_delivery_draft(output)
+                return OrderAnswer.with_draft(output)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)})
         remaining_calls -= len(calls)
 

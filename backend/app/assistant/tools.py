@@ -29,6 +29,10 @@ class DeliveryEmailDraft(BaseModel):
     body: str
 
 
+class RefundEmailDraft(DeliveryEmailDraft):
+    pass
+
+
 TOOLS = [
     {
         "type": "function",
@@ -56,6 +60,16 @@ TOOLS = [
         "description": (
             "Create a reviewable delivery update email for an overdue shipment, "
             "using the purchase ID from search_purchases."
+        ),
+        "parameters": ShipmentArgs.model_json_schema(),
+        "strict": True,
+    },
+    {
+        "type": "function",
+        "name": "draft_refund_email",
+        "description": (
+            "Draft an email asking about a refund for a single matched order when the user asks for a refund email. "
+            "Use the purchase ID from search_purchases. No shipment or refund record is needed."
         ),
         "parameters": ShipmentArgs.model_json_schema(),
         "strict": True,
@@ -191,6 +205,34 @@ def format_delivery_email(store_name: str, order_number: str, expected_on: date)
     )
 
 
+def format_refund_email(store_name: str, order_number: str) -> RefundEmailDraft:
+    store_name = " ".join(store_name.split())
+    order_number = " ".join(order_number.split())
+    return RefundEmailDraft(
+        subject=f"Refund follow-up for order {order_number}",
+        body=(
+            f"Hello {store_name} support,\n\n"
+            f"Could you please confirm the refund status for order {order_number} and let me know "
+            "when I should expect to receive the money? If it has already been issued, please share "
+            "the refund reference number so I can follow up with my payment provider.\n\n"
+            "Thank you."
+        ),
+    )
+
+
+def draft_refund_email(user_id: UUID, purchase_id: UUID) -> dict | RefundEmailDraft:
+    statement = select(Purchase.store_name, Purchase.order_number).where(
+        Purchase.id == purchase_id,
+        Purchase.user_id == user_id,
+        Purchase.from_gmail.is_(False),
+    )
+    with Session(get_engine()) as session:
+        record = session.execute(statement).one_or_none()
+    if record is None or not record.order_number:
+        return {"error": "Ask for the order number if it is missing from the saved purchase."}
+    return format_refund_email(record.store_name, record.order_number)
+
+
 def call_tool(user_id: UUID, name: str, arguments: str) -> dict | DeliveryEmailDraft:
     try:
         if name == "search_purchases":
@@ -202,6 +244,9 @@ def call_tool(user_id: UUID, name: str, arguments: str) -> dict | DeliveryEmailD
         if name == "draft_delivery_email":
             selection = ShipmentArgs.model_validate_json(arguments)
             return draft_delivery_email(user_id, selection.purchase_id)
+        if name == "draft_refund_email":
+            selection = ShipmentArgs.model_validate_json(arguments)
+            return draft_refund_email(user_id, selection.purchase_id)
     except ValidationError:
         return {"error": "Invalid arguments for this tool."}
     except HTTPException as error:

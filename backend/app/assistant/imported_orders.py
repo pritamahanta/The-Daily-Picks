@@ -1,4 +1,5 @@
 from datetime import date
+import re
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -7,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.assistant.agent import OrderAnswer
-from app.assistant.tools import format_delivery_email, shipment_summary
+from app.assistant.tools import format_delivery_email, format_refund_email, shipment_summary
 from app.database import get_engine
 from app.purchases.models import Purchase
 from app.purchases.schemas import StoreText
@@ -34,12 +35,49 @@ def lookup_imported_order(user_id: UUID, lookup: ImportedOrderLookup) -> OrderAn
             raise HTTPException(status_code=404, detail="No Gmail-imported purchase matches that order number.")
         if len(purchases) > 1:
             raise HTTPException(status_code=409, detail="More than one purchase matches. Check the store name in Purchases.")
+        return shipment_answer(session, purchases[0], lookup.draft_email)
+
+
+def answer_imported_order_question(user_id: UUID, question: str) -> OrderAnswer | None:
+    references = {
+        word.lower()
+        for word in re.findall(r"[A-Za-z0-9]+(?:[-/_][A-Za-z0-9]+)*", question)
+        if 4 <= len(word) <= 120 and any(char.isdigit() for char in word)
+    }
+    if not references:
+        return None
+    statement = select(Purchase.id, Purchase.store_name, Purchase.order_number).where(
+        Purchase.user_id == user_id,
+        Purchase.from_gmail.is_(True),
+        func.lower(Purchase.order_number).in_(references),
+    )
+    with Session(get_engine()) as session:
+        purchases = session.execute(statement.limit(2)).all()
+        if not purchases:
+            return None
+        if len(purchases) > 1:
+            return OrderAnswer(answer="Which order do you mean? Check its order number in Orders.", local_only=True)
         purchase = purchases[0]
-        summary = shipment_summary(session, purchase.id)
+        draft_email = bool(re.search(r"\b(?:draft|write|compose|email|mail)\b", question, re.IGNORECASE))
+        if re.search(r"\brefunds?\b", question, re.IGNORECASE):
+            if draft_email:
+                return OrderAnswer.with_draft(
+                    format_refund_email(purchase.store_name, purchase.order_number), local_only=True,
+                )
+            return OrderAnswer(
+                answer=f"Check Orders for any saved refund updates for {purchase.order_number}, "
+                "or ask me to draft a refund follow-up with that order number.",
+                local_only=True,
+            )
+        return shipment_answer(session, purchase, draft_email)
+
+
+def shipment_answer(session: Session, purchase, draft_email: bool) -> OrderAnswer:
+    summary = shipment_summary(session, purchase.id)
 
     order = f"Order {purchase.order_number} from {purchase.store_name}"
     if not summary["shipments"]:
-        return OrderAnswer(answer=f"{order} has no recorded shipments.")
+        return OrderAnswer(answer=f"{order} has no saved shipment updates yet.", local_only=True)
 
     lines = [f"{order} · Saved shipment updates"]
     overdue_dates = []
@@ -56,11 +94,11 @@ def lookup_imported_order(user_id: UUID, lookup: ImportedOrderLookup) -> OrderAn
             details.append("No expected delivery date")
         lines.append(f"{index}. {' · '.join(details)}")
     if summary["has_more"]:
-        lines.append("View the remaining shipments in Purchases.")
+        lines.append("View the remaining shipments in Orders.")
 
     draft = None
-    if lookup.draft_email and overdue_dates:
+    if draft_email and overdue_dates:
         draft = format_delivery_email(purchase.store_name, purchase.order_number, date.fromisoformat(min(overdue_dates)))
-    elif lookup.draft_email:
+    elif draft_email:
         lines.append("A draft is available when a saved shipment is overdue.")
-    return OrderAnswer(answer="\n".join(lines), draft=draft)
+    return OrderAnswer(answer="\n".join(lines), draft=draft, local_only=True)

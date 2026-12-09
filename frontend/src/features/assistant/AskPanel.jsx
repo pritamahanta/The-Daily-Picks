@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import ImportedOrderLookup from './ImportedOrderLookup.jsx'
 import SupportEmailDraft from './SupportEmailDraft.jsx'
 import { askOrderQuestion } from './assistantApi.js'
 
 const errorMessages = {
   401: 'Sign in again to ask about your orders.',
   422: 'Could not read this question. Edit it or start a new conversation.',
-  500: 'The order lookup failed on the server. Check the backend terminal.',
-  503: 'The order assistant is unavailable right now.',
+  503: 'Ask is unavailable right now. Please try again later.',
 }
-const lookupError = 'Could not finish the order lookup. Try again.'
+const lookupError = 'Couldn’t answer your question right now. Try again.'
+
+function plainAnswer(text) {
+  return text.replace(/\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g, (_, bold, code) => bold ?? code)
+}
 
 export default function AskPanel({ accessToken }) {
   const [question, setQuestion] = useState('')
@@ -37,7 +39,7 @@ export default function AskPanel({ accessToken }) {
     activeRequest.current = controller
     setLoading(true)
     setError('')
-    const previousTurns = turns.slice(-4).map(({ question, answer }) => ({
+    const previousTurns = turns.filter((turn) => !turn.localOnly).slice(-4).map(({ question, answer }) => ({
       question,
       answer: Array.from(answer).slice(0, 6000).join(''),
     }))
@@ -45,13 +47,6 @@ export default function AskPanel({ accessToken }) {
       const response = await askOrderQuestion(accessToken, text, previousTurns, controller.signal)
       if (controller.signal.aborted) return
       if (!response.ok) {
-        if (response.status === 502 || response.status === 504) {
-          const result = await response.json().catch(() => null)
-          if (!controller.signal.aborted) {
-            setError(typeof result?.detail === 'string' ? result.detail : lookupError)
-          }
-          return
-        }
         setError(errorMessages[response.status] ?? lookupError)
         return
       }
@@ -60,13 +55,14 @@ export default function AskPanel({ accessToken }) {
       if (!controller.signal.aborted) {
         setTurns((previous) => [...previous, {
           question: text,
-          answer: result.answer.trim(),
+          answer: plainAnswer(result.answer.trim()),
           draft: result.draft,
+          localOnly: result.local_only === true,
         }])
         setQuestion('')
       }
     } catch {
-      if (!controller.signal.aborted) setError('Could not read the assistant response. Check that the backend is running.')
+      if (!controller.signal.aborted) setError(lookupError)
     } finally {
       activeRequest.current = null
       if (!controller.signal.aborted) setLoading(false)
@@ -106,10 +102,10 @@ export default function AskPanel({ accessToken }) {
           onChange={(event) => setQuestion(event.target.value)}
           readOnly={loading}
           aria-describedby="order-question-details"
-          placeholder={turns.length ? 'Ask a follow-up' : 'What’s the latest update on my hoodie order?'}
+          placeholder={turns.length ? 'Ask a follow-up' : 'Draft a refund follow-up for order #12345'}
         />
         <p id="order-question-details" className="text-sm text-stone-700">
-          The configured AI provider receives your question, recent replies, and relevant saved order details.
+          Ask about a delivery or draft a support email. Include the store or order number if you know it.
         </p>
         <div className="flex flex-wrap items-center gap-4">
           <button
@@ -134,7 +130,6 @@ export default function AskPanel({ accessToken }) {
 
       {loading && <p role="status" className="mt-5 text-sm text-stone-700">Checking your orders…</p>}
       {error && <p role="alert" className="mt-5 text-sm text-red-800">{error}</p>}
-      <ImportedOrderLookup accessToken={accessToken} />
     </>
   )
 }
