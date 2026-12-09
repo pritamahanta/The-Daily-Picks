@@ -23,7 +23,7 @@ from app.current_user import CurrentUser, get_current_user
 from app.database import get_engine
 from app.explore.keyword_matching import has_styles, is_style, padded_words
 from app.explore.product_details import PRODUCT_PATH, ProductDetails, fetch_product_details, plain_text, product_image_url
-from app.explore.saved_store_web import StoreListing, discovery_query, search_store_pages, store_domain
+from app.explore.saved_store_web import StoreListing, discovery_query, listing_images, search_store_pages, store_domain
 from app.explore.search_agent import FIT_OPTIONS, rank_discovery, run_search_agent
 from app.explore.shopping_context import load_shopping_context
 from app.stores.catalogs import STOREFRONTS, Storefront, catalog_for_url
@@ -99,6 +99,10 @@ class SearchResults(BaseModel):
     scope: Literal["saved", "no_stores", "no_catalogs", "retailer_not_saved"] = "saved"
     rankedWithPreferences: bool = False
     rankedWithSaves: bool = False
+
+
+class ListingImagesRequest(BaseModel):
+    urls: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=1000)]], Field(max_length=8)]
 
 
 class AIQuery(BaseModel):
@@ -356,6 +360,17 @@ async def search_live(
         searchedStores=searched,
         unavailableStores=unavailable,
     )
+
+
+@router.post("/listing-images")
+def store_listing_images(
+    payload: ListingImagesRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    response: Response,
+) -> dict[str, str]:
+    domains = {domain for website in saved_store_urls(current_user.id) if (domain := store_domain(website))}
+    response.headers["Cache-Control"] = "no-store"
+    return listing_images(payload.urls, domains)
 
 
 @router.get("/product", response_model=ProductDetails)

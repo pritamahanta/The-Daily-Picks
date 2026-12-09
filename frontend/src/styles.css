@@ -110,7 +110,7 @@
     position: fixed;
     inset: 0 auto 0 0;
     margin: 0;
-    width: min(100%, 23rem);
+    width: min(calc(100% - 1rem), 17rem);
     max-width: none;
     height: 100dvh;
     max-height: none;

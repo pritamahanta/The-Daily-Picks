@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { apiOrigin } from '../../apiOrigin.js'
 import ExploreFilters from './ExploreFilters.jsx'
 import ExploreProductDetails from './ExploreProductDetails.jsx'
+import useListingImages from './useListingImages.js'
 
 function cardTitle(product) {
   const brandNames = product.brand === 'House of Chikankari' ? [product.brand, 'HOC'] : [product.brand]
@@ -58,28 +59,26 @@ function interleaveProducts(products, groupBy) {
   return Array.from({ length: depth }, (_, index) => groups.map((group) => group[index]).filter(Boolean)).flat()
 }
 
-function ProductTile({ product, index, onSelect }) {
-  const [imageFailed, setImageFailed] = useState(false)
+function ProductTile({ product, index, image, onImageError, onSelect }) {
   const className = 'group block w-full cursor-pointer rounded-sm text-left'
   const tile = (
     <>
-      <span className="grid place-items-center overflow-hidden rounded-xl bg-[#eae4d9]"
-        style={{ aspectRatio: feedRatios[index % feedRatios.length] }}>
-        {product.image && !imageFailed ? (
-          <img src={product.image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async"
-            referrerPolicy="no-referrer" onError={() => setImageFailed(true)}
+      {image && (
+        <span className="block overflow-hidden rounded-xl bg-[#eae4d9]"
+          style={{ aspectRatio: feedRatios[index % feedRatios.length] }}>
+          <img src={image} alt="" loading={index < 8 ? 'eager' : 'lazy'} decoding="async"
+            referrerPolicy="no-referrer" onError={() => onImageError(product.url, image)}
             className="block size-full object-cover object-[center_35%] motion-safe:transition-transform motion-safe:group-hover:scale-[1.035]" />
-        ) : (
-          <span className="px-4 py-3 text-center text-sm text-stone-700">{product.brand}</span>
-        )}
-      </span>
+        </span>
+      )}
       <span className="mt-1.5 block truncate px-0.5 font-sans text-[13px] font-medium leading-snug tracking-[-0.01em]"
         title={product.name}>{cardTitle(product)}</span>
     </>
   )
   if (product.external) {
     return (
-      <a className={className} href={product.url} target="_blank" rel="noopener noreferrer"
+      <a className={image ? className : `${className} border border-stone-200 bg-[#fffcf6] p-3 hover:border-stone-400`}
+        href={product.url} target="_blank" rel="noopener noreferrer"
         aria-label={`View ${product.name} at ${product.brand}`}>
         {tile}
         <span className="mt-1 block px-0.5 text-xs text-stone-600">View at {product.brand}</span>
@@ -95,7 +94,7 @@ function ProductTile({ product, index, onSelect }) {
 }
 
 export default function ExploreResults({ term, accessToken, openFilters }) {
-  const [brand, setBrand] = useState('')
+  const [selectedStores, setSelectedStores] = useState([])
   const [order, setOrder] = useState('relevance')
   const [selected, setSelected] = useState(null)
   const [result, setResult] = useState(null)
@@ -164,13 +163,16 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
   const candidates = isFeed
     ? interleaveProducts([...storeLinks, ...catalogProducts], (product) => product.brand)
     : interleaveProducts([...catalogProducts, ...storeLinks], (product) => Boolean(product.external))
-  const brands = [...new Set([brand, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
-  const products = brand ? candidates.filter((product) => product.brand === brand) : candidates
+  const brands = [...new Set([...selectedStores, ...candidates.map((product) => product.brand)].filter(Boolean))].sort()
+  const products = selectedStores.length
+    ? candidates.filter((product) => selectedStores.includes(product.brand))
+    : candidates
   if (order === 'lowest-price') {
     products.sort((first, second) => (first.price ?? Number.MAX_VALUE) - (second.price ?? Number.MAX_VALUE))
   }
 
   const visibleProducts = isFeed ? products.slice(0, feedLimit) : products
+  const { imageFor, imageFailed } = useListingImages(visibleProducts, accessToken)
   const hasMore = isFeed && visibleProducts.length < products.length
 
   useEffect(() => {
@@ -183,11 +185,11 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
     }, { rootMargin: '200px 0px' })
     observer.observe(sentinel.current)
     return () => observer.disconnect()
-  }, [hasMore, feedLimit, brand, order])
+  }, [hasMore, feedLimit, selectedStores, order])
 
   const filters = (
-    <ExploreFilters accessToken={accessToken} stores={brands} unavailable={unavailable} brand={brand} order={order}
-      onBrandChange={(value) => { setBrand(value); setFeedLimit(feedPageSize) }}
+    <ExploreFilters accessToken={accessToken} stores={brands} unavailable={unavailable} selectedStores={selectedStores} order={order}
+      onStoresChange={(value) => { setSelectedStores(value); setFeedLimit(feedPageSize) }}
       onOrderChange={(value) => { setOrder(value); setFeedLimit(feedPageSize) }}
       onPreferencesSaved={retrySearch} openByDefault={openFilters} />
   )
@@ -235,7 +237,7 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
         <ProductGrid label={isFeed ? 'Discovery picks' : 'Search results'}>
           {visibleProducts.map((product, index) => (
             <li key={product.url} className="min-w-0">
-              <ProductTile product={product} index={index} onSelect={setSelected} />
+              <ProductTile product={product} index={index} image={imageFor(product)} onImageError={imageFailed} onSelect={setSelected} />
             </li>
           ))}
         </ProductGrid>
@@ -247,9 +249,9 @@ export default function ExploreResults({ term, accessToken, openFilters }) {
               : 'Enter a product name to search your stores.')}
           </p>
           <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-            {brand && (
+            {selectedStores.length > 0 && (
               <button type="button" className="min-h-9 cursor-pointer underline underline-offset-4"
-                onClick={() => { setBrand(''); setFeedLimit(feedPageSize) }}>Clear filters</button>
+                onClick={() => { setSelectedStores([]); setFeedLimit(feedPageSize) }}>Clear filters</button>
             )}
             {!isFeed && <a href="#/explore" className="inline-flex min-h-9 items-center underline underline-offset-4">Clear search</a>}
           </div>

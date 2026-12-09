@@ -82,6 +82,30 @@ def discovery_query(domain: str, store_name: str) -> str:
     return DISCOVERY_QUERIES.get(domain, f"{store_name} official shop individual product pages buy online")
 
 
+def product_image(images: object, *, domain: str = "") -> str | None:
+    for entry in images if isinstance(images, list) else ():
+        source = entry.get("url") if isinstance(entry, dict) else entry
+        link = public_url(source)
+        if not link or re.search(r"logo|favicon|sprite|placeholder|banner|payment", link.path, re.I):
+            continue
+        if domain == "hm.com" and (
+            link.hostname not in {"image.hm.com", "lp2.hm.com"}
+            or not link.path.startswith(("/assets/hm/", "/hmgoepprod"))
+        ):
+            continue
+        return source
+    return None
+
+
+def listing_identity(url: object) -> tuple[str, str] | None:
+    link = public_url(url)
+    if not link or link.query or link.fragment or not product_page(
+        link.path, WWW_PREFIX.sub("", link.hostname), None,
+    ):
+        return None
+    return WWW_PREFIX.sub("", link.hostname), link.path.rstrip("/")
+
+
 def product_rows(results: list, domain: str) -> tuple:
     rows = {}
     for result in results:
@@ -99,15 +123,7 @@ def product_rows(results: list, domain: str) -> tuple:
         if not title:
             continue
         url = urlunsplit((link.scheme, link.netloc, link.path.rstrip("/"), "", ""))
-        image = None
-        images = result.get("images")
-        # Only consider images associated with this specific indexed product page.
-        for entry in images if isinstance(images, list) else ():
-            source = entry.get("url") if isinstance(entry, dict) else entry
-            image_link = public_url(source)
-            if image_link and not re.search(r"logo|favicon|sprite|placeholder|banner", image_link.path, re.I):
-                image = source
-                break
+        image = product_image(result.get("images"), domain=domain)
         rows.setdefault(url, (title, url, image))
         if len(rows) == 12:
             break
@@ -173,3 +189,44 @@ def search_store_pages(domain: str, query: str) -> tuple | None:
         return query_store(domain, query, int(monotonic() // 900))
     except StoreSearchUnavailable:
         return None
+
+@lru_cache(maxsize=192)
+def extract_listing_images(urls: tuple[str, ...], _cache_window: int) -> dict[str, str]:
+    key = os.getenv("TAVILY_API_KEY", "").strip()
+    if not key or not urls:
+        return {}
+    requested = {listing_identity(url): url for url in urls}
+    try:
+        response = httpx.post(
+            "https://api.tavily.com/extract",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"urls": list(urls), "extract_depth": "basic", "include_images": True, "timeout": 6},
+            timeout=8.0,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        logger.info("Saved store photo lookup failed: %s", type(error).__name__)
+        return {}
+    results = payload.get("results") if isinstance(payload, dict) else None
+    photos = {}
+    for row in results if isinstance(results, list) else ():
+        if not isinstance(row, dict):
+            continue
+        identity = listing_identity(row.get("url"))
+        if identity is None or identity not in requested:
+            continue
+        domain, _ = identity
+        image = product_image(row.get("images"), domain=domain)
+        if image:
+            photos[requested[identity]] = image
+    return photos
+
+
+def listing_images(urls: list[str], domains: set[str]) -> dict[str, str]:
+    # The browser never chooses a provider destination or fetch target outside saved stores.
+    safe = {
+        url for url in urls
+        if (identity := listing_identity(url)) is not None and identity[0] in domains
+    }
+    return extract_listing_images(tuple(sorted(safe)), int(monotonic() // 600))

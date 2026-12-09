@@ -10,7 +10,7 @@ export default function ExplorePage({ headingRef, query, accessToken, openFilter
   }, [term])
 
   return (
-    <main aria-labelledby="explore-heading" className="mx-auto w-full max-w-[112rem] px-4 py-7 sm:px-8 sm:py-10">
+    <main aria-labelledby="explore-heading" className="mx-auto w-full max-w-[112rem] pr-4 pl-8 py-7 sm:px-8 sm:py-10">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-8">
         <h1 id="explore-heading" ref={headingRef} tabIndex={-1} className="font-serif text-5xl leading-none tracking-tight sm:text-7xl">
           Explore
