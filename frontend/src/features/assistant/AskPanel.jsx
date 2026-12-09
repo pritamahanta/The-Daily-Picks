@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StoreConfirmation from './StoreConfirmation.jsx'
 import SupportEmailDraft from './SupportEmailDraft.jsx'
 import { askOrderQuestion } from './assistantApi.js'
 
@@ -71,6 +72,7 @@ export default function AskPanel({ accessToken }) {
           answer: plainAnswer(result.answer.trim()),
           draft: result.draft,
           showStores: result.show_stores === true,
+          storeProposal: result.store_proposal,
           localOnly: result.local_only === true,
         }])
         setQuestion('')
@@ -107,7 +109,7 @@ export default function AskPanel({ accessToken }) {
       <div role="log" aria-label="Conversation" className="mb-4">
         {(turns.length > 0 || pendingQuestion) && (
           <ol className="grid gap-6">
-            {turns.map(({ question, answer, draft, showStores }, index) => (
+            {turns.map(({ question, answer, draft, showStores, storeProposal }, index) => (
               <li key={index} className="grid min-w-0 gap-3">
                 <p className="ml-auto max-w-[90%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-br-sm bg-[#e8ecdf] px-4 py-3 text-sm leading-relaxed">{question}</p>
                 <p className="mr-auto max-w-[95%] whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-bl-sm border border-stone-200 bg-[#fffcf6] px-4 py-3 text-sm leading-relaxed">
@@ -116,6 +118,7 @@ export default function AskPanel({ accessToken }) {
                     <a href="#/stores" className="mt-2 block underline underline-offset-4">View My Stores</a>
                   )}
                 </p>
+                {storeProposal && <StoreConfirmation accessToken={accessToken} store={storeProposal} />}
                 {draft && <SupportEmailDraft accessToken={accessToken} draft={draft} />}
               </li>
             ))}

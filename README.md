@@ -123,6 +123,8 @@ Sign in to the app, open **Ask**, and enter a question about a saved order. For 
 {"question":"What is the latest shipment status for order ORDER-1234?"}
 ```
 
+To add a brand, try **“Add Zara to My Stores.”** Set `TAVILY_API_KEY` on the backend to enable live lookup for brands outside the built-in store directory. Ask sends the brand name to Tavily and uses the search results to identify a likely official website. The user confirms the website before it is saved. A saved website can appear in My Stores even when its catalog is unavailable in Explore.
+
 On the **Ask** page, you can answer a clarification or ask a follow-up. The model receives your current question, up to four recent exchanges, and the purchase and shipment summaries it requests. **New conversation** clears the thread. The app keeps the thread in memory while the Ask page is open. The tools read saved records for the signed-in account. They do not contact the carrier or send email.
 
 To check whether a package is overdue, open **View shipments** on the order and check its **Expected delivery date**. If you need to add the first shipment, find the purchase under **History → All purchases**. In Ask, a shipment is overdue once the saved expected date has passed in India Standard Time and the shipment still has a pending or shipped status.

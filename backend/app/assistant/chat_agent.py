@@ -10,11 +10,18 @@ from app.assistant.agent import (
     OrderAnswer,
     question_input,
 )
-from app.assistant.store_actions import ADD_STORE_TOOL, add_store_from_question, is_store_add_request
+from app.assistant.store_actions import (
+    FIND_STORE_TOOL,
+    SELECT_STORE_TOOL,
+    StoreActionResult,
+    find_store,
+    is_store_add_request,
+    select_store,
+)
 from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
 
 
-*CHAT_TOOLS, CHAT_ADD_STORE_TOOL = [
+*CHAT_TOOLS, CHAT_FIND_STORE_TOOL, CHAT_SELECT_STORE_TOOL = [
     {
         "type": "function",
         "function": {
@@ -23,7 +30,7 @@ from app.assistant.tools import TOOLS, DeliveryEmailDraft, call_tool
             "parameters": tool["parameters"],
         },
     }
-    for tool in [*TOOLS, ADD_STORE_TOOL]
+    for tool in [*TOOLS, FIND_STORE_TOOL, SELECT_STORE_TOOL]
 ]
 
 
@@ -37,7 +44,7 @@ def answer_chat_question(
     previous_turns: list[dict[str, str]] | None = None,
 ) -> OrderAnswer:
     store_add = is_store_add_request(question)
-    tools = [CHAT_ADD_STORE_TOOL] if store_add else CHAT_TOOLS
+    lookup = None
     messages = [
         {"role": "system", "content": INSTRUCTIONS},
         {"role": "user", "content": question_input(question, None if store_add else previous_turns)},
@@ -54,6 +61,7 @@ def answer_chat_question(
 
     remaining_calls = MAX_TOOL_CALLS
     for _ in range(MAX_TOOL_CALLS + 1):
+        tools = [CHAT_SELECT_STORE_TOOL if lookup else CHAT_FIND_STORE_TOOL] if store_add else CHAT_TOOLS
         completion = client.chat.completions.create(
             model=model,
             messages=messages,
@@ -83,10 +91,20 @@ def answer_chat_question(
         # assistant message as returned before appending the corresponding results.
         messages.append(message.model_dump(exclude_none=True))
         for call in calls:
-            if call.function.name == ADD_STORE_TOOL["name"]:
-                action = add_store_from_question(user_id, question, call.function.arguments)
-                return OrderAnswer(answer=action.answer, show_stores=action.show_stores or None)
-            output = call_tool(user_id, call.function.name, call.function.arguments)
+            if store_add:
+                if lookup is None and call.function.name == FIND_STORE_TOOL["name"]:
+                    action = find_store(question, call.function.arguments)
+                    if isinstance(action, StoreActionResult):
+                        return OrderAnswer(answer=action.answer, store_proposal=action.store_proposal)
+                    lookup = action
+                    output = lookup.tool_output()
+                elif lookup is not None and call.function.name == SELECT_STORE_TOOL["name"]:
+                    action = select_store(lookup, call.function.arguments)
+                    return OrderAnswer(answer=action.answer, store_proposal=action.store_proposal)
+                else:
+                    raise AssistantRunError("unexpected_store_tool")
+            else:
+                output = call_tool(user_id, call.function.name, call.function.arguments)
             if isinstance(output, DeliveryEmailDraft):
                 return OrderAnswer.with_draft(output)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)})
